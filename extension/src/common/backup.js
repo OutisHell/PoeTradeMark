@@ -3,7 +3,7 @@
   const format = "poe-trademark-bookmarks";
   const version = 2;
   const games = ["poe1", "poe2"];
-  const tradeHost = /^(?:(?:[a-z0-9-]+\.)*pathofexile\.(?:com|tw)|poe\.kakaogames\.com)$/;
+  const tradeHost = /^(?:(?:[a-z0-9-]+\.)*pathofexile\.(?:com|tw)|(?:www\.)?pathofexile2\.(?:com|tw)|poe2?\.kakaogames\.com)$/;
   const invalid = () => { throw new Error("Invalid or unsupported bookmark backup"); };
   const isText = (value) => typeof value === "string";
   const isGame = (value) => games.includes(value);
@@ -43,9 +43,13 @@
         (record.folderId != null && !isId(record.folderId)) ||
         (record.filters != null && !(Array.isArray(record.filters) && record.filters.every(isText)))) invalid();
     const { id, game, host, type, league, searchId, title } = record;
+    const site = PTB.poe2Site(new URL("https://" + host + "/trade"));
+    if (site && game !== "poe2") invalid();
+    const realm = site?.realm === "en" && PTB.poe2Locales.includes(record.realm)
+      ? record.realm : site?.realm || PTB.hostToRealm(host);
     const low = record.lowPrice;
     return {
-      id, game, host, type, league, searchId, title, realm: PTB.hostToRealm(host),
+      id, game, host, type, league, searchId, title, realm,
       ...(isText(record.autoFilterTitle) && title.startsWith(record.autoFilterTitle) ? { autoFilterTitle: record.autoFilterTitle } : {}),
       ...(record.filterQuery && typeof record.filterQuery === "object" ? { filterQuery: {
         ...(Array.isArray(record.filterQuery.stats) ? { stats: record.filterQuery.stats } : {}),

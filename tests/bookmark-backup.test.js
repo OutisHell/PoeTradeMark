@@ -47,6 +47,14 @@ test("clipboard share round-trips one collection, Unicode, groups and search tok
   assert.equal(target.state.bookmarkCollections[0].name, "장비 🎒");
 });
 
+test("PoE2 collection sharing preserves language on the shared international site", async () => {
+  const db = library({ bookmarks: ["fr", "jp"].map(realm => mark(realm, "poe2", { host: "pathofexile2.com", realm })) });
+  const file = await db.backup.snapshot("poe2", "default");
+  const target = library({});
+  await target.backup.importFile(file, "new", "poe2", { name: "Build" });
+  assert.deepEqual(Array.from(target.state.bookmarks, b => b.realm), ["fr", "jp"]);
+});
+
 test("invalid, oversized, truncated and unscoped share codes never reach import", async () => {
   const db = library(original);
   const code = await db.backup.shareCode("poe1", "default");

@@ -33,7 +33,7 @@
     toggle.setAttribute("role", "switch");
     error.setAttribute("role", "status");
     select.add(new Option("—", ""));
-    for (const [code, [, name]] of Object.entries(PTB.tradeRegion.regions)) select.add(new Option(name, code));
+    for (const [code, [, name]] of Object.entries(PTB.tradeRegion.regionsFor("poe2"))) select.add(new Option(name, code));
     siteRow.append(siteLabel, select);
     switchRow.append(switchLabel, toggle);
     panel.append(heading, siteRow, gameField.row, leagueField.row, statusField.row, switchRow, snapshot, error);

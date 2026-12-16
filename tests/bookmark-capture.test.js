@@ -8,7 +8,11 @@ require("../extension/src/common/rates.js");
 require("../extension/src/common/bookmark-summary.js");
 require("../extension/src/assets/trade-categories.js");
 
-test("saving reads already received listings for this search without issuing another request", async () => {
+for (const [site, base, game] of [
+  ["www.pathofexile.com/trade", "search/Standard", "trade"],
+  ["poe2.kakaogames.com/kr/trade", "search/poe2/Standard", "trade2"],
+  ["pathofexile2.com/de/trade", "search/poe2/Standard", "trade2"],
+]) test(site + " saves listings under the correct game without another request", async () => {
   const requests = [];
   const responses = [
     { id: "current", total: 2, result: ["a", "b"] },
@@ -26,18 +30,18 @@ test("saving reads already received listings for this search without issuing ano
   class Template { dataset = {}; }
   let onRead;
   vm.runInNewContext(fs.readFileSync(require.resolve("../extension/src/content/listing-sample.js"), "utf8"), {
-    window, location: new URL("https://www.pathofexile.com/trade/search/Standard/current"), URL,
+    window, location: new URL("https://" + site + "/" + base + "/current"), URL,
     document: { addEventListener: (_, callback) => { onRead = callback; } },
     XMLHttpRequest: class {}, HTMLTemplateElement: Template,
   });
-  for (const path of ["search/Standard", "fetch/a?query=current", "fetch/c?query=previous"]) {
+  for (const path of [base, "fetch/a?query=current", "fetch/c?query=previous"]) {
     const pending = window.fetch("/api/trade/" + path);
     assert.equal(pending, originalPromise);
     await pending;
   }
   await new Promise(resolve => setImmediate(resolve));
   const target = new Template();
-  target.dataset.request = JSON.stringify({ game: "trade", league: "Standard", query: "current", ids: ["a", "b", "c"] });
+  target.dataset.request = JSON.stringify({ game, league: "Standard", query: "current", ids: ["a", "b", "c"] });
   onRead({ target });
   const { observedAt, ...sample } = JSON.parse(target.dataset.sample);
   assert.ok(Number.isFinite(observedAt));
@@ -46,6 +50,9 @@ test("saving reads already received listings for this search without issuing ano
     prices: [{ amount: 73, currency: "divine" }, null, null],
   });
   assert.equal(requests.length, 3);
+  target.dataset.request = JSON.stringify({ game: game === "trade2" ? "trade" : "trade2", league: "Standard", query: "current", ids: ["a"] });
+  onRead({ target });
+  assert.equal(JSON.parse(target.dataset.sample).known, false);
 });
 
 test("an initial result fetch under an opaque API ID belongs to the revisited compressed URL until a new search starts", async () => {
@@ -126,6 +133,49 @@ test("consecutive searches bind submitted filters and result IDs to the response
   const draft = { filters: [], statNames: ["Edited after search"], labels: sample.submitted.labels };
   assert.deepEqual(PTB.bookmarkSummary(sample.submitted.query, draft).filters, ["Belt stat"]);
   assert.deepEqual(PTB.bookmarkSummary(sample.submitted.query, { ...draft, labels: {} }).filters, ["stat.b"]);
+});
+
+test("a confirmed empty search can be saved while the URL and rendered rows still belong to A", async () => {
+  const location = new URL("https://poe.kakaogames.com/trade/search/Covens/original");
+  const navigation = { currentEntry: { id: "initial" } };
+  const listeners = {};
+  class Template { dataset = {}; dispatchEvent() {} remove() {} }
+  class Xhr {
+    open() {} send() {}
+    addEventListener(_, handle) { this.done = handle; }
+    respond(response) { Object.assign(this, { status: 200, responseType: "json", response }); this.done(); }
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve("../extension/src/content/listing-sample.js"), "utf8"), {
+    location, navigation, Event, URL, window: {}, XMLHttpRequest: Xhr, HTMLTemplateElement: Template,
+    document: { addEventListener: (name, fn) => { listeners[name] = fn; }, dispatchEvent() {},
+      createElement: () => new Template(), documentElement: { appendChild() {} } },
+  });
+  function submit(type) {
+    const xhr = new Xhr();
+    xhr.open("POST", "/api/trade/search/Covens");
+    xhr.send(JSON.stringify({ query: { type } }));
+    return xhr;
+  }
+  function read() {
+    const target = new Template();
+    target.dataset.request = JSON.stringify({ game: "trade", league: "Covens", query: "original", ids: ["a"], details: true });
+    listeners["ptb-read-listing-sample"]({ target });
+    return JSON.parse(target.dataset.sample);
+  }
+  const old = submit("Belt");
+  submit("Ring").respond({ id: "empty", result: [], total: 0 });
+  old.respond({ id: "original", result: ["a"], total: 1 });
+  const sample = read();
+  assert.equal(sample.total, 0);
+  assert.deepEqual(sample.matched, [false]);
+  assert.equal(sample.submitted.query.type, "Ring");
+  assert.equal(sample.emptyAtCurrentUrl, true);
+  navigation.currentEntry.id = "edited";
+  assert.equal(read().emptyAtCurrentUrl, undefined);
+  assert.equal(read().submitted.query.type, "Belt");
+  navigation.currentEntry.id = "initial";
+  submit("Amulet");
+  assert.equal(read().emptyAtCurrentUrl, undefined);
 });
 
 test("only a named search or a single selected rarity colors a new bookmark", () => {

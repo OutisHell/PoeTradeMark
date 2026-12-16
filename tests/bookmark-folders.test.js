@@ -105,15 +105,16 @@ test("bulk location edits change only requested URL fields and preserve the reco
   const base = {game:"poe2", league:"Standard", host:"www.pathofexile.com", realm:"en", searchId:"abc", lowPrice};
   const marks = [await ptb.storage.add({...base, type:"search", title:"A"}), await ptb.storage.add({...base, type:"exchange", title:"B"})];
   const ids = marks.map(b => b.id);
-  for (const [patch, host, league] of [
-    [{region:"kr"}, "poe.kakaogames.com", "Standard"],
-    [{league:"Other League"}, "poe.kakaogames.com", "Other League"],
-    [{region:"de", league:"Standard"}, "de.pathofexile.com", "Standard"],
+  for (const [patch, site, league, realm] of [
+    [{region:"kr"}, "poe2.kakaogames.com/kr", "Standard", "kr"],
+    [{league:"Other League"}, "poe2.kakaogames.com/kr", "Other League", "kr"],
+    [{region:"de", league:"Standard"}, "pathofexile2.com/de", "Standard", "de"],
+    [{region:"tr"}, "pathofexile2.com/tr", "Standard", "tr"],
   ]) {
     await ptb.storage.editSelected("poe2", "default", ids, {kind:"location", ...patch});
     for (const b of (await ptb.storage.list("poe2")).filter(b => ids.includes(b.id))) {
-      assert.equal(ptb.buildTradeUrl(b), "https://" + host + "/trade2/" + b.type + "/poe2/" + encodeURIComponent(league) + "/abc");
-      assert.equal(b.realm, ptb.hostToRealm(host));
+      assert.equal(ptb.buildTradeUrl(b), "https://" + site + "/trade/" + b.type + "/poe2/" + encodeURIComponent(league) + "/abc");
+      assert.equal(b.realm, realm);
       assert.deepEqual({...b.lowPrice}, lowPrice);
     }
   }

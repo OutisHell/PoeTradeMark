@@ -41,10 +41,35 @@ PTB.decodePathPart = function (value) {
   }
 };
 
+// PoE2 shares a global hostname across languages. Korea and Taiwan have separate sites.
+PTB.poe2Locales = ["en", "br", "ru", "th", "de", "fr", "es", "jp", "tr"];
+PTB.poe2Site = function (url) {
+  const match = /^\/(?:([a-z]{2})\/)?trade(?=\/|$)/.exec(url.pathname);
+  if (!match || url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  const host = url.hostname;
+  const locale = match[1];
+  let realm;
+  if (host === "poe2.kakaogames.com" && (!locale || locale === "kr")) realm = "kr";
+  if (/^(?:www\.)?pathofexile2\.tw$/.test(host) && (!locale || locale === "tw")) realm = "tw";
+  if (/^(?:www\.)?pathofexile2\.com$/.test(host) && (!locale || locale === "us" || PTB.poe2Locales.includes(locale))) {
+    realm = !locale || locale === "us" ? "en" : locale;
+  }
+  return realm ? { realm, root: match[0] } : null;
+};
+
+PTB.poe2Origin = function (realm) {
+  if (realm === "kr") return "https://poe2.kakaogames.com/kr";
+  if (realm === "tw") return "https://pathofexile2.tw";
+  if (!PTB.poe2Locales.includes(realm)) throw Error("Unknown PoE2 trade language");
+  return "https://pathofexile2.com" + (realm === "en" ? "" : "/" + realm);
+};
+
 // 공식 거래소에서만 현재 게임을 정한다. 다른 사이트의 /trade는 백업 범위를 정할 수 없다.
 PTB.gameFromUrl = function (href) {
   try {
-    const { protocol, hostname, pathname: path } = new URL(href);
+    const url = new URL(href);
+    if (PTB.poe2Site(url)) return "poe2";
+    const { protocol, hostname, pathname: path } = url;
     if (!["https:", "http:"].includes(protocol) ||
         !(hostname === "poe.kakaogames.com" || /(^|\.)pathofexile\.(com|tw)$/.test(hostname))) return null;
     if (path === "/trade2" || path.indexOf("/trade2/") === 0) return "poe2";
@@ -56,19 +81,21 @@ PTB.gameFromUrl = function (href) {
 };
 
 // PoE 1: https://{host}/trade/(search|exchange)/{league}/{searchId}
-// PoE 2: https://{host}/trade2/(search|exchange)/poe2/{league}/{searchId}
+// PoE 2: https://{host}/[locale/]trade/(search|exchange)/poe2/{league}/{searchId}
+// Legacy PoE 2: https://{host}/trade2/(search|exchange)/poe2/{league}/{searchId}
 // → {host,realm,game,type,league,searchId} | null
 PTB.parseTradeUrl = function (href) {
   try {
     const url = new URL(href);
-    const m =
-      url.pathname.match(/^\/trade\/(search|exchange)\/([^/]+)\/([^/]+)\/?$/) ||
-      url.pathname.match(/^\/trade2\/(search|exchange)\/poe2\/([^/]+)\/([^/]+)\/?$/);
+    const site = PTB.poe2Site(url);
+    const path = site ? "/trade2" + url.pathname.slice(site.root.length) : url.pathname;
+    const m = path.match(/^\/trade\/(search|exchange)\/([^/]+)\/([^/]+)\/?$/) ||
+      path.match(/^\/trade2\/(search|exchange)\/poe2\/([^/]+)\/([^/]+)(?:\/live)?\/?$/);
     const game = PTB.gameFromUrl(href);
     if (!m || !game) return null;
     return {
       host: url.host,
-      realm: PTB.hostToRealm(url.host),
+      realm: site?.realm || PTB.hostToRealm(url.host),
       game,
       type: m[1],
       league: PTB.decodePathPart(m[2]),
@@ -79,15 +106,38 @@ PTB.parseTradeUrl = function (href) {
   }
 };
 
-PTB.buildTradeUrl = function ({ host, game, type, league, searchId }) {
+PTB.buildTradeUrl = function ({ host, game, type, league, searchId, realm }) {
   const path = game === "poe2" ? `trade2/${type}/poe2` : `trade/${type}`;
   const leagueSeg = encodeURIComponent(PTB.decodePathPart(league));
+  const site = game === "poe2" && PTB.poe2Site(new URL("https://" + host + "/trade"));
+  if (site) {
+    const language = site.realm === "en" && PTB.poe2Locales.includes(realm) ? realm : site.realm;
+    const base = new URL(PTB.poe2Origin(language));
+    base.hostname = host;
+    return base.href.replace(/\/$/, "") + "/trade/" + type + "/poe2/" + leagueSeg + "/" + searchId;
+  }
   return `https://${host}/${path}/${leagueSeg}/${searchId}`;
+};
+
+// Keep the stored URL available for identity checks when opening a pre-migration bookmark.
+PTB.currentTradeUrl = function (mark) {
+  const href = PTB.buildTradeUrl(mark);
+  if (mark.game !== "poe2") return href;
+  const url = new URL(href);
+  if (PTB.poe2Site(url) || !PTB.parseTradeUrl(href)) return href;
+  return PTB.poe2Origin(PTB.hostToRealm(url.host)) + url.pathname.replace(/^\/trade2\//, "/trade/");
 };
 
 // Open through the extension so the destination tab knows which single bookmark was clicked.
 PTB.bookmarkJumpUrl = bookmark => chrome.runtime.getURL("src/region/query.html") +
   "?bookmark=" + encodeURIComponent(bookmark.id);
+
+PTB.packTradeQuery = async function (query) {
+  const stream = new Blob([JSON.stringify(query)]).stream().pipeThrough(new CompressionStream("gzip"));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
 
 PTB.unpackTradeQuery = async function (token) {
   const binary = atob(decodeURIComponent(token).replace(/-/g, "+").replace(/_/g, "/"));

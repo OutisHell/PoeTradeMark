@@ -27,7 +27,7 @@ chrome.tabs?.onUpdated?.addListener(async (tabId, change) => {
   const url = new URL(change.url);
   if (url.href.startsWith(chrome.runtime.getURL("src/region/query.html") + "?")) return;
   // Login can run on a different regional host and return to the selected site.
-  if (/^\/(?:login|account\/login|oauth|auth|cdn-cgi)(?:\/|$)/.test(url.pathname)) return;
+  if (/^\/(?:[a-z]{2}\/)?(?:login|account\/login|oauth|auth|cdn-cgi)(?:\/|$)/.test(url.pathname)) return;
   await removeManualRule(tabId);
 });
 
@@ -35,7 +35,8 @@ chrome.tabs?.onUpdated?.addListener(async (tabId, change) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg) return;
   if (msg.cmd === "ptb-pob-copy" && _sender.tab && _sender.frameId === 0 && PTB.gameFromUrl(_sender.url)) {
-    PTB.pobItemText(msg.item, new URL(_sender.url).host, PTB.gameFromUrl(_sender.url))
+    const page = new URL(_sender.url);
+    PTB.pobItemText(msg.item, page.host, PTB.gameFromUrl(page.href), PTB.poe2Site(page)?.realm)
       .then(text => sendResponse({ text }), e => sendResponse({ error: e.message }));
     return true;
   }

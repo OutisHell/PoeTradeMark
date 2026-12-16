@@ -16,12 +16,14 @@
       const url = new URL(href);
       if (!PTB.parseTradeUrl(href) || url.host !== bookmark.host || url.username || url.password) throw Error("Invalid bookmark URL");
       const tab = await chrome.tabs.getCurrent();
-      let destination = href;
-      if (PTB.tradeRegion.tradeUrl(href, "en")) {
-        source = url;
+      let destination = PTB.currentTradeUrl(bookmark);
+      if (PTB.tradeRegion.tradeUrl(destination, "en")) {
+        source = new URL(destination);
         if (!new URLSearchParams(location.search).has("original")) {
           const { settings } = await chrome.runtime.sendMessage({ cmd: "ptb-redirect-settings" });
-          if (settings?.code) destination = await PTB.manualTradeDestination(href, settings.code);
+          if (settings?.code && PTB.tradeRegion.tradeUrl(destination, settings.code)) {
+            destination = await PTB.manualTradeDestination(destination, settings.code);
+          }
         }
         await allowManualVisit(tab.id, destination);
       }
@@ -50,15 +52,34 @@
         if (!response.value) throw Error("League catalog unavailable");
         return response.value;
       };
-      location.replace(await PTB.profileTradeUrl(source.href, settings.code, profile, undefined, catalogFor));
+      const code = PTB.tradeRegion.tradeUrl(source.href, settings.code) ? settings.code : "";
+      const destination = PTB.poe2Site(source) && code && !profile.league && !profile.status
+        ? await PTB.manualTradeDestination(source.href, code)
+        : await PTB.profileTradeUrl(source.href, code, profile, undefined, catalogFor);
+      location.replace(destination);
     } else {
       location.replace(await PTB.transferQuerySearch(source.href, prefix[2]));
     }
   } catch (error) {
     const { ptbLang } = await chrome.storage.local.get("ptbLang");
     const ko = (ptbLang || navigator.language).startsWith("ko");
+    const status = document.getElementById("status");
+    const value = String(error.value || "").slice(0, 120);
+    if (error.code === "ambiguous-item") {
+      status.textContent = ko ? `‘${value}’에 대응하는 이름이 여러 개라 거래소를 전환할 수 없습니다.` :
+        `Multiple trade items match “${value}”. Cannot switch trade sites.`;
+    } else if (error.code === "unknown-item") {
+      status.textContent = ko ? `‘${value}’에 해당하는 이름을 대상 거래소 언어로 찾지 못했습니다.` :
+        `No translation for “${value}” was found for the selected trade site.`;
+    } else if (location.search.startsWith("?bookmark=")) {
+      status.textContent = ko ? "이 즐겨찾기를 열 수 없습니다." : "Could not open this bookmark.";
+    } else if (error.code === "opaque-search") {
+      status.textContent = ko ? "이 링크에는 검색 ID만 있어 거래 방식을 변경할 수 없습니다. 원래 거래소에서 검색을 다시 실행하세요." :
+        "This link contains only a search ID. Run the search again on the original site to apply a different trade mode.";
+    } else {
+      status.textContent = ko ? "이 검색을 선호 거래소로 옮길 수 없습니다." : "Could not transfer this trade search.";
+    }
     if (location.search.startsWith("?bookmark=")) {
-      document.getElementById("status").textContent = ko ? "이 즐겨찾기를 열 수 없습니다." : "Could not open this bookmark.";
       if (source && !new URLSearchParams(location.search).has("original")) {
         const link = document.getElementById("original");
         link.href = location.search + "&original=1";
@@ -66,11 +87,6 @@
         link.hidden = false;
       }
       return;
-    }
-    document.getElementById("status").textContent = ko ? "이 검색을 선호 거래소로 옮길 수 없습니다." : "Could not transfer this trade search.";
-    if (error.code === "opaque-search") {
-      document.getElementById("status").textContent = ko ? "이 링크에는 검색 ID만 있어 거래 방식을 변경할 수 없습니다. 원래 거래소에서 검색을 다시 실행하세요." :
-        "This link contains only a search ID. Run the search again on the original site to apply a different trade mode.";
     }
     if (source && PTB.tradeRegion.tradeUrl(source.href, "en")) {
       source.search += (source.search ? "&" : "?") + "ptb_region_once=1";

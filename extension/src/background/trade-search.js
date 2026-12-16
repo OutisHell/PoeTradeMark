@@ -2,6 +2,8 @@
 // Short server IDs are opaque and need no rewriting.
 const tradeNamePacks = new Map();
 async function loadTradeNames(game, region) {
+  // The Turkish PoE2 trade catalog uses English item and base names.
+  if (game === "poe2" && region === "tr") region = "en";
   const key = game + "/" + region;
   if (!tradeNamePacks.has(key)) {
     const resource = chrome.runtime.getURL("src/assets/trade-names/" + key + ".json");
@@ -17,23 +19,17 @@ async function loadTradeNames(game, region) {
   return tradeNamePacks.get(key);
 }
 
-async function packSearch(query) {
-  const stream = new Blob([JSON.stringify(query)]).stream().pipeThrough(new CompressionStream("gzip"));
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
-    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 const regionOf = (host) => host === "pathofexile.com" ? "en" :
   Object.keys(PTB.tradeRegion.regions).find((key) => PTB.tradeRegion.regions[key][0] === host);
+const sourceRegion = url => PTB.poe2Site(url)?.realm || regionOf(url.host);
 
 // Older opaque links expose only the selected display text. Use the shipped name
 // catalog to recognize a whole unique name, optionally followed by a whole base type.
 PTB.namedTradeSelection = async function (href, title, namesFor = loadTradeNames) {
   const info = PTB.parseTradeUrl(href);
   if (!info || info.type !== "search" || !title) return false;
-  const region = regionOf(info.host);
-  if (!region || (info.game === "poe2" && region === "th")) return false;
+  const region = sourceRegion(new URL(href));
+  if (!region) return false;
   const { name, type } = await namesFor(info.game, region);
   if (type.includes(title)) return false;
   return name.includes(title) || name.some(n => n && title.startsWith(n + " ") && type.includes(title.slice(n.length + 1)));
@@ -46,18 +42,28 @@ async function translateItemFields(query, game, from, to, namesFor) {
   });
   if (!fields.length || from === to) return false;
   const [source, destination] = await Promise.all([namesFor(game, from), namesFor(game, to)]);
+  // Some localized bases have identical names. A specified unique can identify
+  // the exact catalog row, but only when its localized base also matches.
+  const uniqueBase = source.uniqueBases?.[query.name?.option ?? query.name];
   let changed = false;
   for (const field of fields) {
     const value = query[field]?.option ?? query[field];
-    // Different base variants can share a name. All matches must agree before translating.
+    const aliases = source.aliases?.[field];
+    const text = value.normalize("NFC").trim();
+    const key = (aliases && Object.hasOwn(aliases, text) ? aliases[text] : text).toLowerCase();
     const translations = new Set();
-    const key = value.toLowerCase();
-    source[field].forEach((name, index) => {
+    if (field === "type" && Number.isInteger(uniqueBase) && source.type[uniqueBase]?.toLowerCase() === key) {
+      translations.add(destination.type[uniqueBase]);
+    } else source[field].forEach((name, index) => {
       if (name && name.toLowerCase() === key) translations.add(destination[field][index]);
     });
     if (!translations.size && destination[field].includes(value)) continue;
     const [translated] = translations;
-    if (translations.size !== 1 || !translated) throw new Error("Unknown or ambiguous trade item");
+    if (translations.size !== 1 || !translated) {
+      throw Object.assign(Error("Unknown or ambiguous trade item"), {
+        code: translations.size > 1 ? "ambiguous-item" : "unknown-item", field, value,
+      });
+    }
     if (translated === value) continue;
     if (typeof query[field] === "string") query[field] = translated;
     else query[field].option = translated;
@@ -73,7 +79,7 @@ PTB.transferQuerySearch = async function (href, to, namesFor = loadTradeNames) {
   const url = new URL(target);
   const payload = JSON.parse(source.searchParams.get("q"));
   if (!payload?.query || typeof payload.query !== "object" || Array.isArray(payload.query)) throw new Error("Invalid trade query");
-  if (await translateItemFields(payload.query, PTB.gameFromUrl(href), regionOf(source.host), to, namesFor)) {
+  if (await translateItemFields(payload.query, PTB.gameFromUrl(href), sourceRegion(source), to, namesFor)) {
     // Only replace q. Preserve the exact encoding and order of unrelated parameters.
     const parts = url.search.slice(1).split("&");
     const index = parts.findIndex((part) => new URLSearchParams(part).has("q"));
@@ -86,10 +92,10 @@ PTB.transferQuerySearch = async function (href, to, namesFor = loadTradeNames) {
 
 function searchRoute(href, includeExchange = false) {
   const url = new URL(href);
-  const code = regionOf(url.host);
-  if (!code || !PTB.tradeRegion.tradeUrl(href, code)) throw Error("Unsupported trade site");
+  const code = sourceRegion(url);
+  if (!code || !PTB.tradeRegion.tradeUrl(href, "en")) throw Error("Unsupported trade site");
   const game = PTB.gameFromUrl(href);
-  const root = game === "poe2" ? "/trade2" : "/trade";
+  const root = PTB.poe2Site(url)?.root || (game === "poe2" ? "/trade2" : "/trade");
   const path = url.pathname.replace(/\/$/, "");
   const type = includeExchange && (path === root + "/exchange" || path.startsWith(root + "/exchange/")) ? "exchange" : "search";
   const base = root + "/" + type + (game === "poe2" ? "/poe2" : "");
@@ -117,10 +123,10 @@ PTB.tradeSnapshot = async function (href) {
 };
 
 PTB.preferredTradeUrl = async function (href, settings, catalogFor = PTB.tradeLeagues) {
-  const code = settings?.code;
   const game = PTB.gameFromUrl(href);
+  const code = settings?.code === "tr" && game !== "poe2" ? "" : settings?.code;
   if (!game || !PTB.tradeRegion.tradeUrl(href, code || "en")) return null;
-  const otherSite = code && PTB.hostToRealm(new URL(href).hostname) !== code;
+  const otherSite = code && sourceRegion(new URL(href)) !== code;
   const siteLink = otherSite ? PTB.tradeRegion.tradeUrl(href, code, true) : null;
   const profile = settings?.profiles?.[game];
   if (!profile?.league && !profile?.status) return siteLink;
@@ -147,7 +153,8 @@ PTB.profileTradeUrl = async function (href, to, profile, namesFor = loadTradeNam
     const catalog = await catalogFor(route.game);
     league = catalog.latest || route.league || catalog.leagues[0].id;
   }
-  url.pathname = route.base + "/" + encodeURIComponent(league);
+  const base = to && PTB.poe2Site(url) ? searchRoute(url.href, true).base : route.base;
+  url.pathname = base + "/" + encodeURIComponent(league);
   const data = await searchPayload(route);
   if (!data && route.token && profile.status) {
     throw Object.assign(Error("Cannot change status in an opaque trade ID"), { code: "opaque-search" });
@@ -159,7 +166,7 @@ PTB.profileTradeUrl = async function (href, to, profile, namesFor = loadTradeNam
     changed = true;
   }
   if (route.token) {
-    const token = changed ? await packSearch(query) : route.token;
+    const token = changed ? await PTB.packTradeQuery(query) : route.token;
     url.pathname += "/" + token + (route.live ? "/live" : "");
   } else if (changed) {
     const value = "q=" + encodeURIComponent(JSON.stringify({ ...data, query }));
@@ -183,7 +190,7 @@ PTB.localizeTradeSearch = async function (href, namesFor = loadTradeNames) {
   try { query = await PTB.unpackTradeQuery(match[2]); } catch { return null; }
   if (!query || typeof query !== "object") return null;
   if (!await translateItemFields(query, PTB.gameFromUrl(href), from, to, namesFor)) return null;
-  const token = await packSearch(query);
+  const token = await PTB.packTradeQuery(query);
   url.pathname = url.pathname.replace(match[2], token);
   url.search = url.search.slice(1).split("&").filter((part) => !part.startsWith("ptb_from=")).join("&");
   return url.href;
@@ -191,6 +198,9 @@ PTB.localizeTradeSearch = async function (href, namesFor = loadTradeNames) {
 
 PTB.manualTradeDestination = async function (source, code, namesFor = loadTradeNames) {
   if (PTB.tradeRegion.isQuerySearch(new URL(source))) return PTB.transferQuerySearch(source, code, namesFor);
+  if (PTB.poe2Site(new URL(source)) && /\/H4sI[^/]+(?:\/live)?\/?$/.test(new URL(source).pathname)) {
+    return PTB.profileTradeUrl(source, code, {}, namesFor);
+  }
   const href = PTB.tradeRegion.tradeUrl(source, code, true);
   if (!href) throw Error("Unsupported trade site");
   const translated = await PTB.localizeTradeSearch(href, namesFor);

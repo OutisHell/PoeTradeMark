@@ -11,6 +11,8 @@
     ru: ["ru.pathofexile.com", "Русский · RU"],
     th: ["th.pathofexile.com", "ไทย · TH"],
   };
+  const poe2Regions = { ...regions, tr: ["pathofexile2.com", "Türkçe · TR (PoE 2)"] };
+  const regionsFor = game => game === "poe2" ? poe2Regions : regions;
   const hosts = new Set(["pathofexile.com", ...Object.values(regions).map(([host]) => host)]);
   const override = "ptb_region_once";
   const redirectId = 9101;
@@ -26,7 +28,11 @@
   const queryTransferPage = () => chrome.runtime.getURL("src/region/query.html");
   const queryPath = "/(?:trade/search|trade2/search/poe2)/[^/?#]+/?";
   const queryRoute = new RegExp("^" + queryPath + "$");
-  const isQuerySearch = (url) => allowed(url) && queryRoute.test(url.pathname) && url.searchParams.has("q");
+  const isQuerySearch = (url) => {
+    const site = PTB.poe2Site(url);
+    const path = site ? "/trade2" + url.pathname.slice(site.root.length) : url.pathname;
+    return allowed(url) && queryRoute.test(path) && url.searchParams.has("q");
+  };
   const tradePath = "/trade2?(?:[/?#].*)?";
   // Factor the common suffix to keep both compiled RE2 rules under Chrome's 2 KB limit.
   function hostRegex(values) {
@@ -37,13 +43,23 @@
     return "(?:" + subdomain + "pathofexile\\.com" + kakao + ")";
   }
   const allowed = (url) => url.protocol === "https:" && !url.username && !url.password &&
-    hosts.has(url.host) && /^\/trade2?(?:\/|$)/.test(url.pathname);
+    ((hosts.has(url.host) && /^\/trade2?(?:\/|$)/.test(url.pathname)) || !!PTB.poe2Site(url));
 
   function tradeUrl(href, code, explicit = false) {
-    if (!Object.hasOwn(regions, code)) return null;
     let url;
     try { url = new URL(href); } catch { return null; }
     if (!allowed(url)) return null;
+    const site = PTB.poe2Site(url);
+    if (!Object.hasOwn(site ? poe2Regions : regions, code)) return null;
+    if (site) {
+      if (site.realm === "tw") return null;
+      if (explicit && site.realm !== code && (isQuerySearch(url) || /\/H4sI[^/]+(?:\/live)?\/?$/.test(url.pathname))) {
+        return queryTransferPage() + "?manual=" + code + "&" + href;
+      }
+      const target = new URL(PTB.poe2Origin(code) + "/trade" + url.pathname.slice(site.root.length) + url.search + url.hash);
+      if (explicit) target.search += (target.search ? "&" : "?") + override + "=1";
+      return target.href;
+    }
     if (explicit && url.hostname !== regions[code][0] && isQuerySearch(url)) {
       return queryTransferPage() + "?to=" + code + "&" + url.href;
     }
@@ -55,8 +71,35 @@
     return url.href;
   }
 
+  function poe2Rules(code, profile) {
+    const changeFilters = profile?.league || profile?.status;
+    if (!code && !changeFilters) return [];
+    const locales = PTB.poe2Locales.filter(locale => changeFilters || locale !== code);
+    if (locales.includes("en")) locales.push("us");
+    const language = "(?:/(?:" + locales.join("|") + "))" + (locales.includes("en") ? "?" : "");
+    // Keep the regional rules separate to stay within Chrome's compiled RE2 limit.
+    const redirect = (id, site) => ({
+      id, priority: 3, action: { type: "redirect", redirect: {
+        regexSubstitution: queryTransferPage() + "?auto=" + (code || "source") + "&\\0" } },
+      condition: {
+        regexFilter: "^https://" + site + "/trade(?:/(?:search|exchange)(?:/[^?#]*)?)?/?(?:[?#].*)?$",
+        resourceTypes: ["main_frame"], isUrlFilterCaseSensitive: true,
+      },
+    });
+    return [
+      redirect(9107, "(?:www\\.)?pathofexile2\\.com" + language),
+      ...(changeFilters || code !== "kr" ? [redirect(9109, "poe2\\.kakaogames\\.com(?:/kr)?")] : []),
+      { id: 9108, priority: 4, action: { type: "allow" },
+        condition: {
+          requestDomains: ["pathofexile2.com", "poe2.kakaogames.com"],
+          regexFilter: "^https://[^/]+/(?:[a-z]{2}/)?trade(?:/[^?]*)?\\?(?:[^#]*&)?ptb_region_once=1(?:[&#]|$)",
+          resourceTypes: ["main_frame"], isUrlFilterCaseSensitive: true,
+        } },
+    ];
+  }
+
   function rules(code, profiles = {}) {
-    if (code !== "" && !Object.hasOwn(regions, code)) return [];
+    if (code !== "" && !Object.hasOwn(poe2Regions, code)) return [];
     const games = Object.entries(profileIds).filter(([game]) => profiles[game]?.league || profiles[game]?.status);
     if (!code && !games.length) return [];
     const target = regions[code]?.[0];
@@ -104,17 +147,18 @@
           resourceTypes: ["main_frame"], isUrlFilterCaseSensitive: true,
         },
       })),
+      ...poe2Rules(code, profiles.poe2),
     ];
   }
 
   function manualRule(tabId, href) {
     const url = new URL(href);
     if (!Number.isInteger(tabId) || tabId < 0 || !allowed(url)) throw Error("Invalid manual destination");
-    const root = PTB.gameFromUrl(href) === "poe2" ? "trade2" : "trade";
+    const root = PTB.poe2Site(url)?.root || (PTB.gameFromUrl(href) === "poe2" ? "/trade2" : "/trade");
     return {
       id: tabId + 1, priority: 5, action: { type: "allow" },
       condition: { tabIds: [tabId], resourceTypes: ["main_frame"],
-        regexFilter: "^https://" + url.host.replace(/\./g, "\\.") + "/" + root + "(?:[/?#]|$)" },
+        regexFilter: "^https://" + url.host.replace(/\./g, "\\.") + root + "(?:[/?#]|$)" },
     };
   }
 
@@ -138,7 +182,7 @@
   }
 
   function splitButton(jump, bookmark, navigate) {
-    const href = PTB.buildTradeUrl(bookmark);
+    const href = PTB.currentTradeUrl(bookmark);
     if (!tradeUrl(href, "en")) return jump;
     const wrap = document.createElement("div");
     wrap.className = "ptb-region-split";
@@ -155,7 +199,7 @@
     trigger.addEventListener("click", () => {
       if (menu.matches(":popover-open")) return menu.hidePopover();
       menu.replaceChildren();
-      for (const [code, [, name]] of Object.entries(regions)) {
+      for (const [code, [, name]] of Object.entries(regionsFor(bookmark.game))) {
         const link = document.createElement("a");
         // Resolve the destination before the tab encounters a login or challenge page.
         link.href = queryTransferPage() + "?manual=" + code + "&" + href;
@@ -180,9 +224,9 @@
     wrap.append(jump, trigger, menu);
     return wrap;
   }
-  PTB.tradeRegion = { regions, statuses, tradeUrl, rules, stripOverride, splitButton, getPreference, isQuerySearch, manualRule,
+  PTB.tradeRegion = { regions, regionsFor, statuses, tradeUrl, rules, stripOverride, splitButton, getPreference, isQuerySearch, manualRule,
     setPreference(code, profiles) {
-      return chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [redirectId, overrideId, sourceId, queryId, ...Object.values(profileIds)], addRules: rules(code, profiles) });
+      return chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [redirectId, overrideId, sourceId, queryId, ...Object.values(profileIds), 9107, 9108, 9109], addRules: rules(code, profiles) });
     },
   };
 })();

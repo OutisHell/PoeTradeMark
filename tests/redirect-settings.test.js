@@ -34,7 +34,7 @@ test("both surfaces share a remembered destination independent of the redirect s
   await PTB.redirectSettings({ code: "", profile: { game: "poe2", status: "any" } });
   assert.deepEqual((await PTB.redirectSettings()).code, "");
   assert.equal((await PTB.redirectSettings()).enabled, true);
-  assert.deepEqual(rules.map((r) => r.id).sort(), [9102, 9106]);
+  assert.deepEqual(rules.map((r) => r.id).sort(), [9102, 9106, 9107, 9108, 9109]);
   await PTB.redirectSettings({ enabled: false });
   assert.deepEqual(rules, []);
 });

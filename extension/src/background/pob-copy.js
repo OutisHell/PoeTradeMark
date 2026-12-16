@@ -103,11 +103,11 @@
     return result;
   }
 
-  PTB.pobItemText = async function (item, host, game) {
+  PTB.pobItemText = async function (item, host, game, region = PTB.hostToRealm(host)) {
     if (!item || !["poe1", "poe2"].includes(game)) throw Error("Missing listing");
-    const region = PTB.hostToRealm(host);
     const raw = item.nativeText ? decode(item.nativeText) : null;
-    if (raw && /^(?:Item Class: [^\r\n]+\r?\n)?Rarity: /i.test(raw) && region === "en") return raw;
+    if (raw && /^(?:Item Class: [^\r\n]+\r?\n)?Rarity: /i.test(raw) && (region === "en" || region === "tr")) return raw;
+    if (region === "tr") throw Error("Turkish PoB modifier data unavailable");
     const names = await englishNames(item, game, region);
     const [titles, field, translate] = await Promise.all([
       PTB.pobTitleLines(item, names, game, region), PTB.pobFields(region, game),

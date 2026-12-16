@@ -1,6 +1,7 @@
 // Capture the incoming payload before the trade app or the sidebar updates the URL.
 (() => {
   const initial = new URL(location.href);
+  if (!/^\/(?:[a-z]{2}\/)?trade2?(?:\/|$)/.test(initial.pathname)) return;
   if (initial.hash.startsWith("#ptb-visit=")) {
     const token = initial.hash.slice("#ptb-visit=".length);
     initial.hash = "";

@@ -1,5 +1,12 @@
-(() => {
+(function initializeTrade() {
   "use strict";
+
+  // The PoE2 menu opens trade through the site's client-side router.
+  if (!PTB.gameFromUrl(location.href)) {
+    globalThis.navigation?.addEventListener("currententrychange", initializeTrade);
+    return;
+  }
+  globalThis.navigation?.removeEventListener("currententrychange", initializeTrade);
 
   const BUTTON_ID = "ptb-bookmark-button";
   const BUTTON_CLASS = "ptb-bookmark-button";
@@ -235,6 +242,13 @@
     }
     const query = details || (raw?.known && raw.query !== info.searchId) ? await queryFor(info) : null;
     const sample = await PTB.matchListingSample(raw, info.searchId, query);
+    // The trade page writes its compressed URL asynchronously. A completed empty
+    // search has no listing IDs to identify it while the previous URL is visible.
+    if (details && raw?.emptyAtCurrentUrl && !sample && raw.submitted?.query) {
+      const submitted = raw.submitted.query;
+      return { info: { ...info, searchId: await PTB.packTradeQuery(submitted) },
+        query: submitted, sample: raw, eligible: [], canReadForm: true };
+    }
     const eligible = raw?.known ? listings.flatMap((row, i) => sample?.matched[i]
       ? [{ ...row, price: sample.prices?.[i] ?? row.price }] : []) :
       listings.filter(row => !raw?.decoding && row.sameSearch && (initial || info.type !== "search"));
@@ -245,7 +259,7 @@
 
   const captureResultDetails = async (info, verified) => {
     let form = { title: readSearchTitle(), ...readItemType(), ...captureFilters() };
-    const { query, sample, eligible, canReadForm } = verified || await verifiedListings(info, readListingPrices(true), true);
+    const { query, sample, eligible, canReadForm } = verified;
     if (!query && !canReadForm) form = { filters: [] };
     if (query) {
       Object.assign(form.labels, sample?.submitted?.labels);
@@ -266,6 +280,8 @@
   };
 
   async function bookmarkSnapshot(info, verified) {
+    verified ??= await verifiedListings(info, readListingPrices(true), true);
+    info = verified.info || info;
     const { filterParts, ...details } = await captureResultDetails(info, verified);
     return { ...info, ...details, query: null, sort: null };
   }
@@ -278,8 +294,9 @@
     const verified = await verifiedListings(info, readListingPrices(true), true);
     const at = verified.sample?.searchAt;
     if (!at || !verified.sample.known || location.href !== href || !recordRecent) return;
-    const observation = JSON.stringify([href, at]);
-    if (observation === recentObservation) return at;
+    const recorded = { href: PTB.buildTradeUrl(verified.info || info), at };
+    const observation = JSON.stringify([recorded.href, at]);
+    if (observation === recentObservation) return recorded;
     if (!force && verified.sample.total !== 0 && !verified.eligible.length && Date.now() - at < 1500) {
       clearTimeout(recentTimer);
       recentTimer = setTimeout(() => { pendingRecent = rememberCurrentSearch(true).catch(console.error); }, 1500);
@@ -290,7 +307,7 @@
       const snapshot = await bookmarkSnapshot(info, verified);
       if (recordRecent && location.href === href) {
         await PTB.recentAction("record", snapshot, at);
-        return at;
+        return recorded;
       }
     } catch (err) {
       if (recentObservation === observation) recentObservation = null;
@@ -396,8 +413,8 @@
       }
 
       await pendingRecent;
-      const at = recordRecent && location.href === href && await rememberCurrentSearch(true);
-      const promoted = at && await PTB.recentAction("promote", info.game, null, PTB.buildTradeUrl(info), at);
+      const recent = recordRecent && location.href === href && await rememberCurrentSearch(true);
+      const promoted = recent && await PTB.recentAction("promote", info.game, null, recent.href, recent.at);
       if (!promoted) await storage.add(await bookmarkSnapshot(info));
 
       if (location.href === href) showSavedFeedback();
@@ -490,6 +507,15 @@
       const href = globalThis.location?.href || "";
       const info = parseCurrentUrl();
       const hrefChanged = state.href !== href;
+      const onTrade = Boolean(PTB.gameFromUrl(href));
+      if (hrefChanged) {
+        document.body.classList.toggle("ptb-away-from-trade", !onTrade);
+        document.body.classList.toggle("ptb-has-sidebar", onTrade && state.sidebarOpen);
+      }
+      if (!onTrade) {
+        state.href = href;
+        return;
+      }
       if (initialSearchPath !== location.pathname) initialSearchPath = null;
       if (hrefChanged) {
         scheduleRecent();
@@ -809,8 +835,7 @@
     copyBtn.appendChild(lucideEl("copy"));
     copyBtn.addEventListener("click", () => {
       try {
-        const buildTradeUrl = globalThis.PTB && PTB.buildTradeUrl;
-        const url = typeof buildTradeUrl === "function" ? buildTradeUrl(bookmark) : "";
+        const url = PTB.currentTradeUrl(bookmark);
         if (!url) return;
         copyToClipboard(url);
         copyBtn.textContent = "";
@@ -1306,7 +1331,7 @@
       const info = parseCurrentUrl();
       if (info && info.league) return info.league;
       const path = String(globalThis.location?.pathname || "");
-      const m2 = path.match(/\/trade2\/(?:search|exchange)\/poe2\/([^/]+)/);
+      const m2 = path.match(/\/trade2?\/(?:search|exchange)\/poe2\/([^/]+)/);
       const m1 = path.match(/\/trade\/(?:search|exchange)\/([^/]+)/);
       const m = m2 || m1;
       if (m) return PTB.decodePathPart ? PTB.decodePathPart(decodeURIComponent(m[1])) : decodeURIComponent(m[1]);
@@ -1342,7 +1367,7 @@
     }
   };
 
-  const tradeRegion = PTB.hostToRealm(location.host);
+  const tradeRegion = PTB.poe2Site(new URL(location.href))?.realm || PTB.hostToRealm(location.host);
   const priceLocale = { kr: "ko", br: "pt-BR", jp: "ja", tw: "zh-TW" }[tradeRegion] || tradeRegion;
   const priceParts = new Intl.NumberFormat(priceLocale).formatToParts(1234.5);
   const priceGroup = priceParts.find(part => part.type === "group")?.value || ",";
@@ -1395,13 +1420,18 @@
     if (visit) schedulePaintFx();
   });
 
-  function syncSearchPrice(listings) {
+  async function syncSearchPrice(listings) {
     const visit = openedBookmark;
     if (!visit) return;
     const info = parseCurrentUrl();
     if (!info || location.href !== state.href) return;
     const sample = currentListingSample(info, listings, false);
     if (!sample?.firstResult || !sample.known) return;
+    if (sample.emptyAtCurrentUrl && sample.query !== info.searchId) {
+      const href = location.href;
+      if (!await PTB.matchListingSample(sample, info.searchId, await queryFor(info)) ||
+          location.href !== href || openedBookmark !== visit) return;
+    }
     const eligible = listings.flatMap((row, index) => sample.matched[index]
       ? [{ ...row, price: sample.prices?.[index] ?? row.price }] : []);
     const price = observedMinimum(info, eligible, sample);
@@ -1762,7 +1792,7 @@
 
   function paintPobButtons(listings) {
     if (!listings.length) return;
-    const isItemSearch = /^\/trade2?\/search\//.test(location.pathname);
+    const isItemSearch = /^\/(?:[a-z]{2}\/)?trade2?\/search\//.test(location.pathname);
     if (isItemSearch) document.dispatchEvent(new Event("ptb-bind-pob-rows"));
     for (const { row } of listings) {
       const existing = row.querySelector(".ptb-pob-copy");
@@ -1808,7 +1838,7 @@
   }
 
   const paintListingFx = () => {
-    if (location.href !== state.href) return;
+    if (location.href !== state.href || !currentGame()) return;
     const listings = readListingPrices();
     paintPobButtons(listings);
     syncSearchPrice(listings);
@@ -2001,7 +2031,7 @@
   let reportedTradeReady = false;
   function reportTradeReady() {
     if (!reportedTradeReady && !new URL(location.href).searchParams.has("q") &&
-        document.querySelector("#trade .search-bar, #trade .resultset, #trade .exchange")) {
+        document.querySelector("#trade .search-bar, #trade .resultset, #trade .exchange, .trade__main .search-bar, .trade__main .row[data-id]")) {
       reportedTradeReady = true;
       chrome.runtime.sendMessage({ cmd: "ptb-trade-ready" }).catch(() => {});
     }

@@ -129,7 +129,7 @@ PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
       dest.onchange = () => { state.folder = dest.value; sync(); };
       fields.append(dest);
     } else if (state.kind === "location") {
-      const region = select(t("bulkKeepSite"), Object.entries(PTB.tradeRegion.regions).map(([id, [, label]]) => [id, label]), state.region);
+      const region = select(t("bulkKeepSite"), Object.entries(PTB.tradeRegion.regionsFor(game)).map(([id, [, label]]) => [id, label]), state.region);
       const league = select(t("bulkKeepLeague"), [], "");
       const reload = button("↻");
       reload.title = t("refreshLeagues");

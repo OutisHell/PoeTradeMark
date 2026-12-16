@@ -1,7 +1,13 @@
 // Runs in the page world so the bookmark button can reuse the trade site's own
 // result batches. Keep a bounded, tab-local snapshot for each completed search.
-(() => {
-  if (!/^\/trade2?(?:\/|$)/.test(location.pathname)) return;
+(function observeTrade() {
+  const modern = /^(?:poe2\.kakaogames\.com|(?:www\.)?pathofexile2\.(?:com|tw))$/.test(location.hostname);
+  const onTrade = () => modern ? /^\/(?:[a-z]{2}\/)?trade(?:\/|$)/.test(location.pathname) : /^\/trade2?(?:\/|$)/.test(location.pathname);
+  if (!onTrade()) {
+    if (modern) globalThis.navigation?.addEventListener("currententrychange", observeTrade);
+    return;
+  }
+  if (modern) globalThis.navigation?.removeEventListener("currententrychange", observeTrade);
   const searches = new Map();
   const items = new Map();
   const pobItems = new Map();
@@ -9,6 +15,8 @@
   const landingPath = location.pathname;
   const landingQuery = /\/(?:search|exchange)\/(?:poe2\/)?[^/]+\/([\w-]+)\/?$/.exec(landingPath)?.[1];
   let landingBatch, landingAt, searchStarted = false, subsequentSearch = false;
+  let latestRequest;
+  window.addEventListener?.("popstate", () => { latestRequest = undefined; });
   const rarityByFrame = { 0: "normal", 1: "magic", 2: "rare", 3: "unique", 9: "uniquefoil" };
 
   function remember(map, key, value, limit) {
@@ -18,13 +26,14 @@
   }
 
   function tradeRoute(raw) {
+    if (!onTrade()) return;
     try {
       const url = new URL(raw, location.href);
       const match = /^\/api\/(trade2?)\/(search|exchange|fetch)\/.+/.exec(url.pathname);
       if (url.origin === location.origin && match) {
         const leaguePath = match[2] !== "fetch" ? url.pathname.slice(4) : location.pathname;
-        const league = /^\/trade2?\/(?:search|exchange)\/(?:poe2\/)?([^/]+)/.exec(leaguePath)?.[1];
-        return { game: match[1], action: match[2], query: url.searchParams.get("query"), league: league && decodeURIComponent(league) };
+        const league = /^\/(?:[a-z]{2}\/)?trade2?\/(?:search|exchange)\/(?:poe2\/)?([^/]+)/.exec(leaguePath)?.[1];
+        return { game: modern ? "trade2" : match[1], action: match[2], query: url.searchParams.get("query"), league: league && decodeURIComponent(league) };
       }
     } catch { /* Other page requests are irrelevant. */ }
   }
@@ -33,6 +42,9 @@
     // A direct visit can fetch the server-rendered result IDs without issuing
     // a search POST. Bind only its first opaque batch to this document's URL.
     if (route && route.action !== "fetch") {
+      latestRequest = route;
+      route.page = location.href;
+      route.entry = globalThis.navigation?.currentEntry?.id;
       subsequentSearch = searchStarted || !!landingBatch;
       searchStarted = true;
     }
@@ -94,9 +106,9 @@
   }
 
   function bindPobRows() {
-    const route = /^\/(trade2?)\/search\/(?:poe2\/)?([^/]+)/.exec(location.pathname);
-    if (!route || !pobItems.size) return;
-    const prefix = route[1] + ":" + decodeURIComponent(route[2]) + ":";
+    const route = /^\/(?:[a-z]{2}\/)?(trade2?)\/search\/(?:poe2\/)?([^/]+)/.exec(location.pathname);
+    if (!onTrade() || !route || !pobItems.size) return;
+    const prefix = (modern ? "trade2" : route[1]) + ":" + decodeURIComponent(route[2]) + ":";
     for (const row of document.querySelectorAll(".row[data-id]")) {
       const key = prefix + row.dataset.id;
       if (pobItems.has(key)) rowSnapshots.set(row, { key, item: pobItems.get(key) });
@@ -104,8 +116,9 @@
   }
 
   function collect(route, data, submitted) {
-    if (!data?.result || typeof data.result !== "object") return;
-    const results = Array.isArray(data.result) ? data.result : Object.values(data.result);
+    const result = data?.result ?? (route.action === "search" && data?.total === 0 && !data.error ? [] : null);
+    if (!result || typeof result !== "object") return;
+    const results = Array.isArray(result) ? result : Object.values(result);
     const at = Date.now();
     const prefix = route.game + ":" + route.league + ":";
     const batch = route.action === "fetch" ? route.query : data.id;
@@ -118,6 +131,9 @@
           ids: new Set(results.slice(0, 600).map(row => typeof row === "string" ? row : row?.id).filter(Boolean)),
           total: Number.isSafeInteger(data.total) && !data.inexact ? data.total : null,
         }, 6);
+        if (route === latestRequest && submitted && data.total === 0 && !data.inexact && !results.length) {
+          route.emptyBatch = data.id;
+        }
       }
     }
     for (const entry of results) {
@@ -180,7 +196,7 @@
 
   document.addEventListener("ptb-bind-pob-rows", bindPobRows);
   document.addEventListener("ptb-read-pob-item", ({ target }) => {
-    if (!(target instanceof HTMLTemplateElement)) return;
+    if (!onTrade() || !(target instanceof HTMLTemplateElement)) return;
     try {
       const { game, league, id } = JSON.parse(target.dataset.request);
       const key = game + ":" + league + ":" + id;
@@ -190,7 +206,7 @@
   });
 
   document.addEventListener("ptb-read-listing-sample", ({ target }) => {
-    if (!(target instanceof HTMLTemplateElement)) return;
+    if (!onTrade() || !(target instanceof HTMLTemplateElement)) return;
     try {
       const { game, query, league, ids, details } = JSON.parse(target.dataset.request);
       if (!Array.isArray(ids) || !["trade", "trade2"].includes(game)) return;
@@ -198,7 +214,11 @@
       // A shared page URL and the API can encode the same search with different gzip IDs.
       // The content script checks the decoded query before using an alternate batch.
       let batch = query;
-      if (!searches.has(prefix + query)) {
+      const emptyAtCurrentUrl = latestRequest?.emptyBatch && latestRequest.game === game &&
+        latestRequest.league === league && latestRequest.page === location.href &&
+        latestRequest.entry === globalThis.navigation?.currentEntry?.id && searches.get(prefix + latestRequest.emptyBatch)?.total === 0;
+      if (emptyAtCurrentUrl) batch = latestRequest.emptyBatch;
+      else if (!searches.has(prefix + query)) {
         const alternate = [...searches.entries()].reverse().find(([key, search]) =>
           key.startsWith(prefix) && search.league === league &&
           (ids.some(id => search.ids.has(id)) || (!ids.length && search.total === 0)));
@@ -209,7 +229,7 @@
         }
       }
       const search = searches.get(prefix + batch);
-      const matched = ids.map(id => search?.ids.has(id) || items.get(prefix + id)?.query === batch);
+      const matched = ids.map(id => search?.total !== 0 && (search?.ids.has(id) || items.get(prefix + id)?.query === batch));
       const rows = ids.map((id, i) => matched[i] ? items.get(prefix + id)?.rarity ?? null : null);
       let observedAt = search?.at;
       const prices = ids.map((id, i) => {
@@ -219,7 +239,7 @@
         return item.price;
       });
       const landing = !searchStarted && location.pathname === landingPath && batch === landingBatch && matched.includes(true);
-      target.dataset.sample = JSON.stringify({ query: batch, landingQuery: landing ? landingQuery : undefined,
+      target.dataset.sample = JSON.stringify({ query: batch, emptyAtCurrentUrl: emptyAtCurrentUrl || undefined, landingQuery: landing ? landingQuery : undefined,
         searchAt: details ? search?.at ?? (landing ? landingAt : undefined) : undefined,
         firstResult: !subsequentSearch && (!!search || landing),
         rows, prices, observedAt, matched, known: !!search || matched.includes(true), decoding: decoding.size > 0,

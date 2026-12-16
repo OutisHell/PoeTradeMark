@@ -221,14 +221,14 @@ PTB.bookmarkChanges = {
     const changes = { bookmarks: state.bookmarks };
     if (operation.kind === "location") {
       const { region, league } = operation;
-      if ((!region && !league) || (region && !Object.hasOwn(PTB.tradeRegion.regions, region)) ||
+      if ((!region && !league) || (region && !Object.hasOwn(PTB.tradeRegion.regionsFor(game), region)) ||
           (league && (typeof league !== "string" || league.length > 160 || !league.trim() ||
             /[/\\?#%\x00-\x1f\x7f]/.test(league) || /^\.{1,2}$/.test(league)))) throw Error("Invalid trade destination");
       for (const mark of marks) {
         if (region) {
-          const [host] = PTB.tradeRegion.regions[region];
-          if (mark.host !== host && mark.type === "search" && mark.searchId.startsWith("H4sI")) {
-            const href = await PTB.profileTradeUrl(PTB.buildTradeUrl(mark), region, { league: league || mark.league });
+          const host = game === "poe2" ? new URL(PTB.poe2Origin(region)).host : PTB.tradeRegion.regions[region][0];
+          if ((mark.host !== host || mark.realm !== region) && mark.type === "search" && mark.searchId.startsWith("H4sI")) {
+            const href = await PTB.profileTradeUrl(PTB.currentTradeUrl(mark), region, { league: league || mark.league });
             mark.searchId = PTB.parseTradeUrl(href).searchId;
           }
           mark.host = host;

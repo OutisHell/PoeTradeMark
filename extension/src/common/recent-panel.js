@@ -19,7 +19,7 @@ PTB.readRecentView = async function (game) {
 };
 
 PTB.recentJumpUrl = function (mark) {
-  const href = PTB.buildTradeUrl(mark);
+  const href = PTB.currentTradeUrl(mark);
   return PTB.tradeRegion.tradeUrl(href, mark.realm)
     ? chrome.runtime.getURL("src/region/query.html") + "?manual=" + mark.realm + "&" + href : href;
 };

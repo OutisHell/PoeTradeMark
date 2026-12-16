@@ -4,7 +4,8 @@ PTB.redirectSettings = function (patch, reinstall = false) {
   const operation = pendingRedirectSetting.then(async () => {
     const active = await PTB.tradeRegion.getPreference();
     const { ptbRedirectSettings: saved } = await chrome.storage.local.get("ptbRedirectSettings");
-    const remembered = Object.hasOwn(PTB.tradeRegion.regions, saved?.code) ? saved.code : "";
+    const destinations = PTB.tradeRegion.regionsFor("poe2");
+    const remembered = Object.hasOwn(destinations, saved?.code) ? saved.code : "";
     const current = { code: active || remembered, enabled: Boolean(active || saved?.enabled) };
     if (saved?.profiles) current.profiles = saved.profiles;
     if (!patch) {
@@ -13,7 +14,7 @@ PTB.redirectSettings = function (patch, reinstall = false) {
     }
     const { profile, code = current.code, enabled = current.enabled } = patch;
     const next = { ...current, code, enabled };
-    if ((next.code !== "" && !Object.hasOwn(PTB.tradeRegion.regions, next.code)) || typeof next.enabled !== "boolean") {
+    if ((next.code !== "" && !Object.hasOwn(destinations, next.code)) || typeof next.enabled !== "boolean") {
       throw new Error("Invalid redirect setting");
     }
     if (profile) {
