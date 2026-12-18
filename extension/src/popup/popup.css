@@ -261,19 +261,6 @@ input {
   word-break: break-word;
 }
 
-.bookmark-title-input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 22px;
-  padding: 1px 6px;
-  border: 1px solid #2760a5;
-  border-radius: 4px;
-  color: #151a22;
-  background: #ffffff;
-  font: inherit;
-  font-weight: 700;
-}
-
 .bookmark-actions {
   display: grid;
   grid-column: 1 / -1;

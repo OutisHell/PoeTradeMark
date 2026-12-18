@@ -76,6 +76,19 @@ test("collection JSON preserves new rarity and leaves legacy and unknown values 
   assert.deepEqual(dest.state.bookmarks.map(b => b.rarity), ["unique", undefined, undefined]);
   assert.deepEqual(dest.state.bookmarks.map(b => b.titleColor), ["#36a8fa", undefined, undefined]);
 });
+test("a shared collection preserves manual and observed prices separately", async () => {
+  const manualPrice = { amount: 2.25, currency: "divine" };
+  const lowPrice = { amount: 9, currency: "chaos", at: 123 };
+  const source = library({ bookmarks: [mark("one", "poe1", { manualPrice, lowPrice }),
+    mark("bad", "poe1", { manualPrice: { amount: -1, currency: "chaos" } })] });
+  const file = await source.backup.readCode(await source.backup.shareCode("poe1", "default"));
+  const dest = library({});
+  await dest.backup.importFile(file, "new", "poe1", { name: "Build" });
+  assert.deepEqual(dest.state.bookmarks[0].manualPrice, manualPrice);
+  assert.deepEqual(dest.state.bookmarks[0].lowPrice, lowPrice);
+  assert.equal(dest.state.bookmarks[1].manualPrice, undefined);
+});
+
 test("portable backup round-trips both games, groups, order and labels across separate profiles", async () => {
   const source = library({ ...original, accountToken: "secret" });
   const file = JSON.parse(JSON.stringify(await source.backup.snapshot()));

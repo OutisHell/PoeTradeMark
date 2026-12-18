@@ -164,11 +164,6 @@
   color: var(--ptb-bm-accent);
   background: var(--ptb-accent-fill);
 }
-:is(.ptb-sidebar, .ptb-popup) :is(.bookmark-title-input, .ptb-sb-title-input) {
-  color: var(--ptb-bm-text);
-  border-color: var(--ptb-bm-accent);
-  background: var(--ptb-well);
-}
 :is(.ptb-sidebar, .ptb-popup) :is(.ptb-sb-btn, .button) {
   color: var(--ptb-muted);
   border-color: var(--ptb-edge);

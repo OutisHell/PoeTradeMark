@@ -14,7 +14,7 @@ PoE Trade Mark is a Chrome extension for saving Path of Exile and Path of Exile 
 
 1. On the English PoE1 trade site, type **Headhunter** in the item search. Choose **Headhunter Leather Belt** under **Accessories**, then click **Search**.
 2. With the results on screen, click the **star** at the bottom right. A green check confirms that the search was saved to your selected collection.
-3. Click the **list** button just above the star. You’ll see **Headhunter Leather Belt** in the sidebar. Use **»** to reopen the search later or the pencil to rename it. You can also open your bookmarks from the extension icon in Chrome.
+3. Click the **list** button just above the star. You’ll see **Headhunter Leather Belt** in the sidebar. Use **»** to reopen the search or the pencil in the top right of the card to edit its name, color, price and currency. You can also open your bookmarks from the extension icon in Chrome.
 
 ![The English PoE1 trade page and extension together: select Headhunter Leather Belt, run the search, click the bookmark star, and find the saved search in the sidebar.](docs/images/save-headhunter.gif)
 
@@ -61,9 +61,13 @@ The extension supports the Korean, global and international-language trade sites
 
 ## Compare prices
 
-Open a bookmark with **Go to search** to refresh its lowest price from the listings loaded for the initial search. Each bookmark keeps its own price, even when several bookmarks share a link. A confirmed empty result clears the price. While results are loading or if the search fails, the previous price stays visible. Prices in different currencies are compared using the league’s exchange rates. Hover over the price to see when it was observed.
+Open a bookmark with **Go to search** to refresh its lowest price from the listings loaded for the initial search. Each bookmark keeps its own price, even when several bookmarks share a link. A confirmed empty result clears the automatic price. While results are loading or if the search fails, the previous price stays visible. Hover over the price to see when it was observed.
+
+Changing the amount or currency turns on **Lock price**. Click **Save** to keep that price across searches. Uncheck **Lock price** and save to restore the last observed price and resume automatic updates. Editing only the name or color leaves the price setting alone.
 
 In the sidebar, choose a base currency to see listing prices converted with poe.ninja rates. For example, select **Divine Orb** to compare prices listed in different currencies. Open the rate table and use its edit button to save currency pairs you check often.
+
+Each group shows totals by currency and a combined value in the same base currency, using each bookmark’s league rates. **Total (2/3)** means two of three bookmarks have a price. If a required rate is missing, the currency totals remain visible alongside **Rate unavailable**.
 
 ## Credits and privacy
 

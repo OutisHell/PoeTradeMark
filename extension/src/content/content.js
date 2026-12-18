@@ -289,7 +289,7 @@
   let recordRecent = false, recentTimer, recentObservation, pendingRecent;
   async function rememberCurrentSearch(force = false) {
     const info = parseCurrentUrl();
-    if (!recordRecent || !info) return;
+    if (!recordRecent || !info || !hasExtensionContext()) return;
     const href = location.href;
     const verified = await verifiedListings(info, readListingPrices(true), true);
     const at = verified.sample?.searchAt;
@@ -391,7 +391,7 @@
       // Click events from the extension button should be cancelable, but do not depend on it.
     }
 
-    if (state.saving || !state.hasCollection) {
+    if (state.saving || !state.hasCollection || PTB.needsTradeReload()) {
       return;
     }
 
@@ -575,6 +575,27 @@
     if (className) el.className = className;
     if (text !== undefined) el.textContent = text;
     return el;
+  };
+
+  // A tab can outlive the extension instance which injected its sidebar.
+  function hasExtensionContext() {
+    try { return Boolean(chrome.runtime?.id); } catch { return false; }
+  }
+
+  PTB.needsTradeReload = function (error) {
+    if (hasExtensionContext() && !/extension context invalidated/i.test(error?.message)) return false;
+    const parent = state.sidebarOpen && state.sidebar || document.body;
+    if (!parent.querySelector(":scope > .ptb-reload-notice")) {
+      const notice = sbEl("div", "ptb-reload-notice", message("tradeTabDisconnected"));
+      if (parent === document.body) notice.classList.add("ptb-recent-notice");
+      notice.setAttribute("role", "alert");
+      const reload = sbEl("button", "ptb-bm-button", message("reloadTradeTab"));
+      reload.type = "button";
+      reload.addEventListener("click", () => location.reload());
+      notice.appendChild(reload);
+      parent.prepend(notice);
+    }
+    return true;
   };
 
   const lucideEl = (name, size) => {
@@ -782,13 +803,6 @@
     return a;
   };
 
-  const formatListedAmount = (n) => {
-    const a = Number(n);
-    if (!Number.isFinite(a)) return "";
-    if (Math.abs(a - Math.round(a)) < 1e-9) return String(Math.round(a));
-    return PTB.rates && PTB.rates.format3 ? PTB.rates.format3(a) : String(Math.round(a * 1000) / 1000);
-  };
-
   const buildSidebarRow = (bookmark) => {
     const row = sbEl("div", "ptb-sb-row");
 
@@ -807,20 +821,20 @@
     const nameRow = sbEl("div", "ptb-sb-namerow");
     const pencil = sbEl("button", "ptb-sb-pencil");
     pencil.type = "button";
-    pencil.title = message("rename", "Rename");
+    pencil.title = message("rateEdit", "Edit");
+    pencil.setAttribute("aria-label", pencil.title);
     pencil.appendChild(lucideEl("pencil"));
     const titleEl = sbEl("div", "ptb-sb-title", bookmark.title || bookmark.searchId || "");
     PTB.colorBookmarkTitle(titleEl, bookmark);
     pencil.addEventListener("click", (e) => {
       e.stopPropagation();
-      PTB.editBookmarkTitle(titleEl, bookmark, "ptb-sb-title-input", renderSidebarList);
+      PTB.editBookmark(row, titleEl, bookmark, renderSidebarList);
     });
-    if (!bookmark.recentId) nameRow.appendChild(pencil);
     nameRow.appendChild(titleEl);
     const tagRow = sbEl("div", "ptb-sb-tagrow");
-    const priceEl = buildLowPriceRow(bookmark);
-    if (priceEl && priceEl.firstChild) tagRow.appendChild(priceEl);
+    PTB.appendBookmarkPrice(tagRow, bookmark, "ptb-sb-low");
     if (bookmark.league) tagRow.appendChild(sbEl("span", "ptb-sb-league", bookmark.league));
+    if (!bookmark.recentId) tagRow.appendChild(pencil);
     main.appendChild(tagRow);
     main.appendChild(nameRow);
 
@@ -906,7 +920,7 @@
       if (version !== sidebarListVersion || game !== currentGame()) return;
       const editButton = PTB.renderCollectionControls(controls, game, view, renderSidebarList);
       if (list.dataset.ptbGame === game && list.dataset.ptbCollection === view.collectionId &&
-          list.querySelector(".ptb-bm-dragging, .ptb-bm-form, .ptb-title-editor")) return;
+          list.querySelector(".ptb-bm-dragging, .ptb-bm-form, .ptb-bm-editor")) return;
       list.dataset.ptbGame = game || "";
       list.dataset.ptbCollection = view.collectionId || "";
       PTB.renderBookmarkGroups(list, view, {
@@ -930,6 +944,12 @@
     }
     if (!document.body) return null;
     const sidebar = sbEl("aside", "ptb-sidebar");
+    function guardAction(event) {
+      if (event.target.closest(".ptb-reload-notice, .ptb-sb-close") || !PTB.needsTradeReload()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    for (const type of ["click", "submit", "change", "drop"]) sidebar.addEventListener(type, guardAction, true);
     const header = sbEl("div", "ptb-sb-header");
     const mark = document.createElement("img");
     mark.src = chrome.runtime.getURL("icons/icon48.png");
@@ -1085,7 +1105,7 @@
     document.body.appendChild(sidebar);
     state.sidebar = sidebar;
     applyGameTheme();
-    if (fx.bundle) fillBaseSelect(fx.bundle, fx.base);
+    fillBaseSelect(fx.bundle, fx.base);
     return sidebar;
   };
 
@@ -1120,6 +1140,7 @@
     toggle.type = "button";
     setIconBtn(toggle, "list", message("sidebarToggle", "List"));
     function showMode(recent) {
+      if (PTB.needsTradeReload()) return;
       const open = !state.sidebarOpen || state.showingRecent !== recent;
       setSidebarOpen(open, recent);
     }
@@ -1246,13 +1267,6 @@
     const meta = currencyMeta(id);
     if (lang === "ko" && meta && meta.ko) return meta.ko;
     return PTB.rates ? PTB.rates.itemName(fx.bundle, id) : id;
-  };
-
-  const currencyTier = (id) => {
-    const s = String(id || "");
-    if (s.indexOf("perfect-") === 0) return 3;
-    if (s.indexOf("greater-") === 0) return 2;
-    return 0;
   };
 
   const familyBaseId = (id) => {
@@ -1441,17 +1455,6 @@
       openedBookmark = visit;
     });
   }
-  const buildLowPriceRow = (bookmark) => {
-    const wrap = sbEl("div", "ptb-sb-low");
-    const lp = bookmark.lowPrice;
-    if (lp && lp.amount != null && lp.currency) {
-      wrap.title = PTB.observedPriceLabel(lp);
-      appendCurrIcon(wrap, lp.currency);
-      wrap.appendChild(document.createTextNode(" " + formatListedAmount(lp.amount)));
-    }
-    return wrap;
-  };
-
   const setFxStatus = (text) => {
     const st = state.sidebar && state.sidebar.querySelector(".ptb-sb-fxstatus");
     if (!st) return;
@@ -1492,24 +1495,7 @@
 
   const appendCurrIcon = (parent, id) => {
     const src = currencyIcon(id);
-    const name = currencyLabel(id);
-    if (!src) return;
-    const wrap = document.createElement("span");
-    wrap.className = "ptb-curr";
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = name;
-    img.title = name;
-    img.draggable = false;
-    wrap.appendChild(img);
-    const tier = currencyTier(id);
-    if (tier === 2 || tier === 3) {
-      const mark = document.createElement("span");
-      mark.className = "ptb-curr-mark";
-      mark.textContent = tier === 3 ? "III" : "II";
-      wrap.appendChild(mark);
-    }
-    parent.appendChild(wrap);
+    if (src) parent.appendChild(PTB.currencyIconElement(id, src, currencyLabel(id)));
   };
 
   const renderPairSlot = (slot, id, focused) => {
@@ -1953,6 +1939,7 @@
       }
     }
     fillBaseSelect(fx.bundle, fx.base);
+    if (state.sidebarOpen) PTB.refreshGroupConversions(state.sidebar);
     if (league && !fx.bundle) {
       setFxStatus(message("ratesFailed", "Couldn't load rates. Reload the extension."));
     } else {
@@ -1983,6 +1970,7 @@
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== "local") return;
         if (changes.ptbBaseCurrency || changes.ptbBaseCurrencyPoe1) {
+          if (state.sidebarOpen) PTB.refreshGroupConversions(state.sidebar);
           PTB.rates.getBase(currentGame()).then((b) => {
             fx.base = b;
             fillBaseSelect(fx.bundle, fx.base);

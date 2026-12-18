@@ -48,6 +48,7 @@
     const realm = site?.realm === "en" && PTB.poe2Locales.includes(record.realm)
       ? record.realm : site?.realm || PTB.hostToRealm(host);
     const low = record.lowPrice;
+    const manualPrice = PTB.cleanManualPrice(record.manualPrice);
     return {
       id, game, host, type, league, searchId, title, realm,
       ...(isText(record.autoFilterTitle) && title.startsWith(record.autoFilterTitle) ? { autoFilterTitle: record.autoFilterTitle } : {}),
@@ -62,6 +63,7 @@
       createdAt: Number.isFinite(record.createdAt) ? record.createdAt : 0,
       itemName: isText(record.itemName) ? record.itemName : title,
       filters: record.filters || [], iconUrl: iconUrl(record.iconUrl, host),
+      ...(manualPrice ? { manualPrice } : {}),
       ...(!low && Number.isFinite(record.emptyPriceAt) ? { emptyPriceAt: record.emptyPriceAt } : {}),
       lowPrice: low && Number.isFinite(low.amount) && isText(low.currency)
         ? { amount: low.amount, currency: low.currency, ...(Number.isFinite(low.at) ? { at: low.at } : {}) } : null,

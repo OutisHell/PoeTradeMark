@@ -158,7 +158,7 @@
     if (version !== refreshVersion) return;
     const editButton = PTB.renderCollectionControls(controls, game, view, refresh);
     const scope = [game, view.collectionId].join(":");
-    if (listEl.dataset.ptbScope === scope && listEl.querySelector(".ptb-bm-dragging, .ptb-bm-form, .ptb-title-editor")) return;
+    if (listEl.dataset.ptbScope === scope && listEl.querySelector(".ptb-bm-dragging, .ptb-bm-form, .ptb-bm-editor")) return;
     listEl.dataset.ptbScope = scope;
 
     if (!game && !view.bookmarks.length) {
@@ -191,26 +191,20 @@
     const nameRow = makeElement("div", "bookmark-namerow");
     const heading = makeElement("h2", "bookmark-title", bookmark.title || bookmark.searchId || bookmark.league || "");
     PTB.colorBookmarkTitle(heading, bookmark);
-    const pencil = iconButton("bookmark-pencil", "pencil", message("rename", "Rename"), () => {
-      PTB.editBookmarkTitle(heading, bookmark, "bookmark-title-input", refresh);
+    const pencil = iconButton("bookmark-pencil", "pencil", message("rateEdit", "Edit"), () => {
+      PTB.editBookmark(card, heading, bookmark, refresh);
     });
+    pencil.setAttribute("aria-label", pencil.title);
     const grip = makeElement("span", "ptb-bm-grip", "⋮⋮");
     grip.title = message("folderDrag", "Drag bookmark");
-    if (!bookmark.recentId) nameRow.append(grip, pencil);
+    if (!bookmark.recentId) nameRow.append(grip);
     nameRow.appendChild(heading);
     const meta = makeElement("div", "bookmark-meta");
-    if (bookmark.lowPrice && bookmark.lowPrice.amount != null && bookmark.lowPrice.currency) {
-      const amt = Number(bookmark.lowPrice.amount);
-      const shown = Number.isFinite(amt) && Math.abs(amt - Math.round(amt)) < 1e-9
-        ? String(Math.round(amt))
-        : String(amt);
-      const price = makeElement("span", "bookmark-low", shown + " " + bookmark.lowPrice.currency);
-      price.title = PTB.observedPriceLabel(bookmark.lowPrice);
-      meta.appendChild(price);
-    }
+    PTB.appendBookmarkPrice(meta, bookmark, "bookmark-low");
     if (bookmark.league) {
       meta.appendChild(makeElement("span", "league-badge", bookmark.league));
     }
+    if (!bookmark.recentId) meta.appendChild(pencil);
 
     content.appendChild(meta);
     content.appendChild(nameRow);
@@ -315,6 +309,9 @@
     }
     document.getElementById("ptb-redirect-slot").append(PTB.createRedirectControl(false));
     chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && (changes.ptbBaseCurrency || changes.ptbBaseCurrencyPoe1)) {
+        PTB.refreshGroupConversions(listEl);
+      }
       if (area === "local" && (changes.bookmarks || changes.bookmarkFolders || changes.bookmarkRootOrder ||
           changes.bookmarkRecentGroups || changes.bookmarkCollections || changes.bookmarkActiveCollections || changes.bookmarkDefaultCollections ||
           showingRecent && (changes.ptbRecentPoe1 || changes.ptbRecentPoe2 || changes.ptbRecentEnabled))) {

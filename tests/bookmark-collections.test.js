@@ -39,6 +39,37 @@ test("opening a bookmark updates only that item, and a confirmed empty search cl
   assert.deepEqual(await prices(), [price(76, 6), price(65, 1)]);
 });
 
+test("a manual price survives new listings, empty results and renames until explicitly unlocked", async () => {
+  const search = PTB.parseTradeUrl("https://poe.kakaogames.com/trade/search/Covens/same");
+  const href = PTB.buildTradeUrl(search);
+  const lowPrice = { amount: 12, currency: "chaos", at: 1 };
+  const manualPrice = { amount: 1.5, currency: "divine" };
+  const other = await PTB.storage.add({ ...search, title: "Other" });
+  const { id } = await PTB.storage.add({ ...search, title: "First", lowPrice });
+  const read = async id => (await PTB.storage.list("poe1")).find(b => b.id === id);
+  await PTB.storage.update(id, { manualPrice });
+  await PTB.storage.update(id, { title: "Renamed" });
+  const fresh = { amount: 5, currency: "chaos", at: 2 };
+  await PTB.storage.recordBookmarkPrice(id, href, fresh);
+  await PTB.storage.recordBookmarkPrice(id, href, null, 3);
+  await PTB.storage.recordBookmarkPrice(other.id, href, fresh);
+  assert.deepEqual(PTB.bookmarkPrice(await read(id)), manualPrice);
+  assert.deepEqual((await read(id)).lowPrice, lowPrice);
+  assert.deepEqual(PTB.bookmarkPrice(await read(other.id)), fresh);
+  await PTB.storage.update(id, { manualPrice: null });
+  assert.deepEqual(PTB.bookmarkPrice(await read(id)), lowPrice);
+  await PTB.storage.recordBookmarkPrice(id, href, fresh);
+  assert.deepEqual(PTB.bookmarkPrice(await read(id)), fresh);
+});
+
+test("an invalid manual price cannot overwrite the saved bookmark", async () => {
+  for (const manualPrice of [{ amount: -1, currency: "chaos" }, { amount: Infinity, currency: "divine" },
+    { amount: 0, currency: "chaos" }, { amount: 1, currency: "" }]) {
+    await assert.rejects(PTB.storage.update("old", { title: "Changed", manualPrice }));
+  }
+  assert.equal((await PTB.storage.list("poe1"))[0].title, "Map");
+});
+
 test("deleting a bookmark prunes stale stored order IDs without changing the other game", async () => {
   const mark = await PTB.storage.add({ game: "poe1", title: "Disposable" });
   await chrome.storage.local.set({ bookmarkRootOrder: { poe1: ["gone", mark.id, "old"], poe2: ["two"] } });

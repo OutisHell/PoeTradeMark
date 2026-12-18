@@ -423,11 +423,6 @@ body.ptb-has-sidebar #ptb-bookmark-button.ptb-bookmark-button {
   line-height: 20px;
 }
 
-.ptb-sb-low .ptb-curr img {
-  width: 16px;
-  height: 16px;
-}
-
 .ptb-sb-refresh {
   display: inline-flex;
   align-items: center;
@@ -498,24 +493,6 @@ body.ptb-has-sidebar #ptb-bookmark-button.ptb-bookmark-button {
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ptb-sb-title:has(.ptb-sb-title-input) {
-  overflow: visible;
-  white-space: normal;
-}
-
-.ptb-sb-title-input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 22px;
-  padding: 1px 6px;
-  border: 1px solid rgba(255, 214, 128, 0.7);
-  border-radius: 4px;
-  background: #1d1810;
-  color: #f4ead2;
-  font: inherit;
-  font-weight: 700;
 }
 
 .ptb-sb-league {
@@ -825,29 +802,6 @@ a.ptb-sb-btn {
   cursor: pointer;
   font-size: 16px;
   font-weight: 700;
-}
-
-.ptb-curr {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.ptb-curr-mark {
-  position: absolute;
-  right: -4px;
-  bottom: -5px;
-  padding: 0 2px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #f7e1a6;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.02em;
-  pointer-events: none;
 }
 
 .ptb-sb-rateslot img {
@@ -1181,12 +1135,6 @@ body.ptb-has-sidebar {
   color: #dce8e6;
 }
 
-.ptb-game-poe2 .ptb-sb-title-input {
-  border-color: rgba(168, 204, 196, 0.55);
-  background: #141a20;
-  color: #eef3f4;
-}
-
 .ptb-game-poe2 .ptb-sb-league {
   border-color: rgba(176, 168, 214, 0.4);
   color: #c2b8e6;
@@ -1382,6 +1330,19 @@ body.ptb-has-sidebar {
   background: #12352c;
   color: #c8f8e8;
 }
+.ptb-reload-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ptb-sidebar > .ptb-reload-notice {
+  padding: 10px;
+  border-bottom: 1px solid var(--ptb-accent-edge);
+  background: var(--ptb-accent-fill);
+  color: var(--ptb-bm-text);
+  font-size: 12px;
+}
+.ptb-reload-notice > button { flex: none; }
 .ptb-recent-notice {
   position: fixed;
   left: 12px;

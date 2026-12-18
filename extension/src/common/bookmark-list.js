@@ -6,20 +6,25 @@ PTB.colorBookmarkTitle = function (title, bookmark) {
   title.style.color = color;
 };
 
-PTB.editBookmarkTitle = function (title, bookmark, inputClass, refresh) {
-  if (title.querySelector("input")) return;
+PTB.editBookmark = function (card, title, bookmark, refresh) {
+  const list = card.closest(".ptb-sb-list, .bookmark-list");
+  const open = list.querySelector(".ptb-bm-editor input");
+  if (open) { open.focus(); return; }
+  const t = PTB.i18n.t;
+  const editor = document.createElement("form");
+  editor.className = "ptb-bm-editor";
   const input = document.createElement("input");
   input.type = "text";
-  input.className = inputClass;
+  input.className = "ptb-bm-input";
   input.value = bookmark.title || "";
-  input.setAttribute("aria-label", PTB.i18n.t("rename"));
+  input.setAttribute("aria-label", t("rename"));
   const color = document.createElement("select");
   color.className = "ptb-title-swatch";
-  color.title = PTB.i18n.t("bookmarkTitleColor");
+  color.title = t("bookmarkTitleColor");
   color.setAttribute("aria-label", color.title);
   const initialColor = getComputedStyle(title).color;
   color.style.backgroundColor = input.style.color = initialColor;
-  const names = PTB.i18n.t("rarityNames");
+  const names = t("rarityNames");
   for (const [rarity, value] of Object.entries(PTB.bookmarkRarityColors)) {
     const option = new Option(names[rarity], value);
     option.style.color = value;
@@ -31,51 +36,126 @@ PTB.editBookmarkTitle = function (title, bookmark, inputClass, refresh) {
     color.style.backgroundColor = input.style.color = color.value;
     input.focus();
   });
-  const editor = document.createElement("span");
-  editor.className = "ptb-title-editor";
-  editor.append(input, color);
-  const originalLabel = title.textContent;
+  const nameRow = document.createElement("div");
+  nameRow.append(input, color);
+  const priceRow = document.createElement("div");
+  const amount = document.createElement("input");
+  amount.className = "ptb-bm-input";
+  amount.type = "number";
+  amount.step = "any";
+  amount.inputMode = "decimal";
+  amount.placeholder = t("queryPrice");
+  amount.setAttribute("aria-label", amount.placeholder);
+  const currency = document.createElement("select");
+  currency.className = "ptb-bm-input";
+  currency.setAttribute("aria-label", t("bookmarkCurrency"));
+  const game = PTB.bookmarkGame(bookmark);
+  const lang = PTB.i18n.getLang();
+  const choices = new Set();
+  function addCurrency(id, label) {
+    if (!id || choices.has(id)) return;
+    choices.add(id);
+    currency.add(new Option(label || PTB.currencyNames[game]?.[id]?.[lang] || PTB.rates.itemName(null, id), id));
+  }
+  for (const id of ["divine", "chaos", "exalted", "mirror", bookmark.manualPrice?.currency, bookmark.lowPrice?.currency]) {
+    addCurrency(id);
+  }
+  // Use this game's localized buyout options, excluding combined search filters.
+  Promise.all([PTB.loadFilterCatalog(game, lang).catch(() => null), PTB.rates.getCached(game)]).then(([catalog, bundle]) => {
+    for (const [id, label] of Object.entries(catalog?.options["trade_filters.price"] || {})) {
+      if (!id.includes("_")) addCurrency(id, label);
+    }
+    for (const { id, name } of bundle?.items || []) {
+      addCurrency(id, PTB.currencyNames[game]?.[id]?.[lang] || name);
+    }
+  });
+  priceRow.append(amount, currency);
+
+  const actions = document.createElement("div");
+  const lockLabel = document.createElement("label");
+  const lock = document.createElement("input");
+  lock.type = "checkbox";
+  lock.checked = !!bookmark.manualPrice;
+  lockLabel.title = t("lockPriceHint");
+  lockLabel.append(lock, t("lockPrice"));
+  function showPrice(price) {
+    amount.value = price?.amount ?? "";
+    currency.value = price?.currency || PTB.rates.DEFAULT_BASE;
+    amount.setCustomValidity("");
+  }
+  showPrice(PTB.bookmarkPrice(bookmark));
+  priceRow.addEventListener("input", () => {
+    lock.checked = true;
+    amount.setCustomValidity("");
+  });
+  lock.addEventListener("change", () => {
+    if (!lock.checked) showPrice(bookmark.lowPrice);
+    else if (!amount.value) amount.focus();
+  });
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ptb-bm-button";
+  cancel.textContent = t("collectionCancel");
+  const saveButton = document.createElement("button");
+  saveButton.type = "submit";
+  saveButton.className = "ptb-bm-button";
+  saveButton.textContent = t("collectionSave");
+  actions.append(lockLabel, cancel, saveButton);
+  editor.append(nameRow, priceRow, actions);
+  const wasDraggable = card.draggable;
   let finished = false;
   async function finish(save) {
     if (finished) return;
-    finished = true;
     const patch = {};
     const name = input.value.trim();
     if (name && name !== bookmark.title) patch.title = name;
     if (color.value && color.value !== initialValue) patch.titleColor = color.value;
+    if (save && lock.checked) {
+      const price = PTB.cleanManualPrice({ amount: amount.valueAsNumber, currency: currency.value });
+      if (!price) {
+        amount.setCustomValidity(t("invalidPrice"));
+        amount.reportValidity();
+        return;
+      }
+      if (price.amount !== bookmark.manualPrice?.amount || price.currency !== bookmark.manualPrice?.currency) {
+        patch.manualPrice = price;
+      }
+    } else if (bookmark.manualPrice) patch.manualPrice = null;
+    finished = true;
     try {
       if (save && Object.keys(patch).length) await PTB.storage.update(bookmark.id, patch);
     } catch (error) {
-      console.error(error);
       finished = false;
+      if (PTB.needsTradeReload?.(error)) return;
+      console.error(error);
       input.focus();
-      input.setCustomValidity(PTB.i18n.t("folderSaveError"));
+      input.setCustomValidity(t("folderSaveError"));
       input.reportValidity();
       input.setCustomValidity("");
       return;
     }
-    title.textContent = originalLabel;
+    editor.remove();
+    card.draggable = wasDraggable;
     await refresh();
   }
+  cancel.addEventListener("click", () => finish(false));
+  editor.addEventListener("submit", event => {
+    event.preventDefault();
+    finish(true);
+  });
+  editor.addEventListener("contextmenu", event => event.stopPropagation());
   editor.addEventListener("keydown", event => {
     event.stopPropagation();
     if (event.isComposing) return;
-    if (event.key === "Escape" || (event.key === "Enter" && event.target === input)) {
+    if (event.key === "Escape") {
       event.preventDefault();
-      finish(event.key === "Enter");
+      finish(false);
     }
   });
-  editor.addEventListener("focusout", event => {
-    if (!editor.contains(event.relatedTarget)) finish(true);
-  });
-  title.replaceChildren(editor);
+  card.draggable = false;
+  card.append(editor);
   input.focus();
   input.select();
-};
-
-PTB.observedPriceLabel = function (price) {
-  const label = PTB.i18n.t("observedLowest", "Lowest observed listing price");
-  return price.at > 0 ? label + " · " + new Date(price.at).toLocaleString() : label;
 };
 
 PTB.appendBookmarkFilters = function (card, filters, listClass, chipClass, filterParts) {
@@ -180,6 +260,7 @@ PTB.renderBookmarkGroups = function (list, view, options) {
       await action();
       return true;
     } catch (error) {
+      if (PTB.needsTradeReload?.(error)) return false;
       console.error(error);
       status.textContent = t("folderSaveError", "Could not save the change.");
       return false;
@@ -440,7 +521,9 @@ PTB.renderBookmarkGroups = function (list, view, options) {
     toggle.setAttribute("aria-expanded", String(expanded));
     toggle.disabled = Boolean(searching);
     toggle.addEventListener("click", () => save(() => PTB.folders.update(folder.id, { collapsed: expanded })));
-    const members = searching && batch.editing ? view.bookmarks.filter(mark => mark.folderId === folder.id) : items;
+    // Filtering hides rows, but must not change the budget of a group.
+    const members = searching ? view.bookmarks.filter(mark => mark.folderId === folder.id) : items;
+    if (members.length) PTB.appendGroupPrices(toggle, members, game);
     header.append(batch.editing ? batch.checkbox(members.map(mark => mark.id), folder.name) : grip, toggle);
     section.appendChild(header);
     if (!batch.editing) bindDrag(header, grip, { id: folder.id, folderId: null, group: true });
@@ -482,4 +565,5 @@ PTB.renderBookmarkGroups = function (list, view, options) {
   batch.sync?.();
   list.replaceChildren(status, root, menu);
   if (batch.editing) list.prepend(batch.toolbar);
+  PTB.refreshGroupConversions(list);
 };

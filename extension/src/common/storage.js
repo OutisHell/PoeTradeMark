@@ -13,6 +13,12 @@ PTB.bookmarkGame = function (bookmark) {
 
 const bookmarkArray = (value) => Array.isArray(value) ? value : [];
 
+// Keep the last observation intact so unlocking can restore it immediately.
+PTB.bookmarkPrice = mark => mark.manualPrice ?? mark.lowPrice;
+PTB.cleanManualPrice = price => Number.isFinite(price?.amount) && price.amount > 0 &&
+  typeof price.currency === "string" && /^[\p{L}0-9-]+$/u.test(price.currency)
+  ? { amount: price.amount, currency: price.currency } : null;
+
 const priceTime = mark => mark.lowPrice?.at ?? mark.emptyPriceAt ?? (mark.lowPrice ? 0 : -1);
 function setObservedPrice(mark, price, at) {
   mark.lowPrice = price;
@@ -265,7 +271,7 @@ PTB.bookmarkChanges = {
     const saved = await chrome.storage.local.get(["bookmarks"]);
     const bookmarks = bookmarkArray(saved.bookmarks);
     const mark = bookmarks.find(item => item.id === id);
-    if (!mark || PTB.buildTradeUrl(mark) !== href || priceTime(mark) >= at) return;
+    if (!mark || mark.manualPrice || PTB.buildTradeUrl(mark) !== href || priceTime(mark) >= at) return;
     setObservedPrice(mark, price, at);
     await chrome.storage.local.set({ bookmarks });
   },
@@ -369,6 +375,14 @@ PTB.bookmarkChanges = {
       delete bookmark.autoFilterTitle;
     }
     if (Object.values(PTB.bookmarkRarityColors).includes(patch.titleColor)) bookmark.titleColor = patch.titleColor;
+    if (Object.hasOwn(patch, "manualPrice")) {
+      if (patch.manualPrice === null) delete bookmark.manualPrice;
+      else {
+        const price = PTB.cleanManualPrice(patch.manualPrice);
+        if (!price) throw Error("Invalid manual price");
+        bookmark.manualPrice = price;
+      }
+    }
     if (Object.hasOwn(patch, "lowPrice")) bookmark.lowPrice = patch.lowPrice;
     await chrome.storage.local.set({ bookmarks });
   },

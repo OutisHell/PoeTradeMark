@@ -121,6 +121,12 @@ PTB.rates = (function () {
     });
   }
 
+  function formatAmount(n, converted = false) {
+    // Keep small fractions of a Mirror visible, and round only after summing.
+    return n.toLocaleString(localeTag(), converted && n >= 0.01
+      ? { maximumFractionDigits: 3 } : { maximumSignificantDigits: converted ? 3 : 15 });
+  }
+
   const localCurrencyIds = new Map();
   function resolveId(bundle, raw, game = bundle?.game) {
     const s = String(raw || "")
@@ -251,7 +257,24 @@ PTB.rates = (function () {
     }
   }
 
-  async function get(league, game) {
+  // Groups can span leagues. Share concurrent lookups and avoid repeatedly
+  // evicting the other league from the single per-game storage cache.
+  const recent = new Map();
+  function get(league, game) {
+    const key = normGame(game) + ":" + league;
+    const entry = recent.get(key);
+    if (entry && entry.expires > Date.now()) return entry.promise;
+    const next = { expires: Infinity, promise: load(league, game) };
+    recent.set(key, next);
+    if (recent.size > 12) recent.delete(recent.keys().next().value);
+    next.promise.then(bundle => {
+      // An unsupported league should not trigger another request on every keystroke.
+      next.expires = Math.max(Date.now() + 60000, bundle ? bundle.fetchedAt + CACHE_MS : 0);
+    }, () => { next.expires = 0; });
+    return next.promise;
+  }
+
+  async function load(league, game) {
     if (!league) return null;
     game = normGame(game);
     const cached = await getCached(game);
@@ -297,11 +320,13 @@ PTB.rates = (function () {
     clampBase: clampBase,
     itemIcon: itemIcon,
     get: get,
+    getCached,
     getBase: getBase,
     setBase: setBase,
     convert: convert,
     lowestListing,
     format3: format3,
+    formatAmount,
     resolveId: resolveId,
     itemName: itemName,
   };
