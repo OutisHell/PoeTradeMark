@@ -59,6 +59,10 @@ You can also open the extension popup to find the same settings.
 
 The extension supports the Korean, global and international-language trade sites. Taiwan bookmarks open on the Taiwan trade site. If a search cannot be converted, you can open the original link.
 
+## Look up a listed item
+
+Click **DB** beside an item name in trade results to open PoEDB for PoE 1 or PoE2DB for PoE 2 in a new tab. Hover over **DB** to preview the lookup. Unique equipment uses its unique name. Normal, magic and rare equipment use the base type.
+
 ## Compare prices
 
 Open a bookmark with **Go to search** to refresh its lowest price from the listings loaded for the initial search. Each bookmark keeps its own price, even when several bookmarks share a link. A confirmed empty result clears the automatic price. While results are loading or if the search fails, the previous price stays visible. Hover over the price to see when it was observed.
@@ -140,6 +144,10 @@ PoE Trade Mark는 **패스 오브 엑자일 1과 2의 거래소 검색 조건을
 | 현재 검색에 선호 설정 적용하기 | 거래소·리그·거래 방식 중 설정한 값이 현재 검색과 다르면 즐겨찾기 버튼 옆에 리다이렉트 화살표가 나타납니다. 화살표를 눌러 선호 설정으로 이동합니다. 즐겨찾기의 **»**는 선호 거래소를 열며, 미설정 시 원래 거래소를 엽니다. 옆 드롭다운에서 이번에 열 거래소를 직접 고를 수 있습니다. 두 버튼 모두 자동 이동이 켜져 있어도 저장된 리그와 거래 방식을 유지합니다. |
 
 한국, 글로벌 및 여러 언어의 거래소를 지원합니다. 대만 거래소에서 저장한 즐겨찾기는 대만 거래소에서 열립니다. 검색 조건을 변환할 수 없는 경우 원본 링크를 열 수 있습니다.
+
+### 매물의 아이템 정보 확인
+
+거래소 검색 결과에서 아이템 이름 옆 **DB**를 누르면 PoE 1은 PoEDB, PoE 2는 PoE2DB가 새 탭에서 열립니다. 고유 장비는 고유명으로, 일반·마법·희귀 장비는 베이스 이름으로 찾습니다. 버튼에 마우스를 올리면 검색할 이름을 확인할 수 있습니다.
 
 ### 가격 비교
 

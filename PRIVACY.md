@@ -33,6 +33,8 @@ The extension requests the league list for the selected game from the official K
 
 When you click **PoB** on a listing, the extension converts the item data already loaded in that trade tab to English using dictionaries included with the extension, then writes the result to your clipboard. Conversion takes place on your device.
 
+When you open a listing’s **DB** link, your browser sends the item name or base type to [PoEDB](https://poedb.tw/) or [PoE2DB](https://poe2db.tw/) in the trade site's language. The link omits the referring trade URL, listing ID, seller and price.
+
 The extension reads the official trade site in your browser (Korea, global Path of Exile, and Taiwan). It fetches currency exchange rates from [poe.ninja](https://poe.ninja/) to convert listings and bookmark group totals. Requests specify the game and league being priced. Bookmark names, search links, filters and prices stay on your device.
 
 ## Permissions

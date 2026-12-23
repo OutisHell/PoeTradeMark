@@ -105,13 +105,26 @@
       additionalProperties: item.additionalProperties, sockets: item.sockets, corrupted: item.corrupted, simple };
   }
 
-  function bindPobRows() {
+  // A rare name is random and a magic typeLine can contain affixes.
+  function listingDbName(item) {
+    const frame = String(item.frameTypeId ?? item.frameType ?? item.rarity).toLowerCase().replace(/^runic/, "");
+    const unique = ["3", "9", "10", "unique", "uniquefoil", "relic", "foil", "supporterfoil"].includes(frame);
+    const name = (unique && item.identified !== false && item.name) || item.baseType ||
+      (frame !== "1" && frame !== "magic" && item.typeLine);
+    return typeof name === "string" ? name.replace(/\[([^\[\]|]+)(?:\|([^\[\]]+))?\]/g,
+      (_, key, label) => label ?? key).trim() : "";
+  }
+
+  function bindListingRows() {
     const route = /^\/(?:[a-z]{2}\/)?(trade2?)\/search\/(?:poe2\/)?([^/]+)/.exec(location.pathname);
-    if (!onTrade() || !route || !pobItems.size) return;
+    if (!onTrade() || !route) return;
     const prefix = (modern ? "trade2" : route[1]) + ":" + decodeURIComponent(route[2]) + ":";
     for (const row of document.querySelectorAll(".row[data-id]")) {
       const key = prefix + row.dataset.id;
       if (pobItems.has(key)) rowSnapshots.set(row, { key, item: pobItems.get(key) });
+      const name = items.get(key)?.dbName;
+      if (!name) delete row.dataset.ptbDbName;
+      else if (row.dataset.ptbDbName !== name) row.dataset.ptbDbName = name;
     }
   }
 
@@ -144,7 +157,7 @@
       else pobItems.delete(prefix + id);
       const price = entry.listing?.price;
       remember(items, prefix + id, {
-        query: batch, league: route.league, at,
+        query: batch, league: route.league, at, dbName: listingDbName(item),
         price: price?.amount > 0 && Number.isFinite(price.amount) && typeof price.currency === "string" && price.currency
           ? { amount: price.amount, currency: price.currency } : null,
         rarity: rarityByFrame[item.frameType] || String(item.rarity || "").toLowerCase(),
@@ -194,7 +207,7 @@
     return send.apply(this, arguments);
   };
 
-  document.addEventListener("ptb-bind-pob-rows", bindPobRows);
+  document.addEventListener("ptb-bind-listing-rows", bindListingRows);
   document.addEventListener("ptb-read-pob-item", ({ target }) => {
     if (!onTrade() || !(target instanceof HTMLTemplateElement)) return;
     try {

@@ -1776,11 +1776,41 @@
     } finally { bridge.remove(); }
   }
 
-  function paintPobButtons(listings) {
+  function paintListingDb(row, game, realm) {
+    const existing = row.querySelector(".ptb-db-link");
+    const line = game && row.querySelector(".item-popup__header-line");
+    if (!line) { existing?.remove(); return; }
+    let name = row.dataset.ptbDbName;
+    if (!name) {
+      // The header can render before the listing response is decoded. A magic
+      // item's visible text includes affixes, so wait for its actual base.
+      const header = line.parentElement;
+      const magic = header.matches(".item-popup__header--magic, .item-popup__header--runic-magic");
+      const rare = header.matches(".item-popup__header--rare, .item-popup__header--runic-rare");
+      const source = rare ? header.querySelectorAll(".item-popup__header-line")[1] : line;
+      if (!magic && source?.firstChild !== existing) name = cleanText(source?.firstChild?.textContent);
+    }
+    if (!name) { existing?.remove(); return; }
+    const href = PTB.listingDbUrl(game, realm, name);
+    if (existing?.parentElement === line && existing.href === href) return;
+    existing?.remove();
+    const link = sbEl("a", "ptb-db-link", "DB");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = link.ariaLabel = (game === "poe2" ? "PoE2DB" : "PoEDB") + " · " + name;
+    link.addEventListener("click", event => event.stopPropagation());
+    line.appendChild(link);
+  }
+
+  function paintListingButtons(listings) {
     if (!listings.length) return;
     const isItemSearch = /^\/(?:[a-z]{2}\/)?trade2?\/search\//.test(location.pathname);
-    if (isItemSearch) document.dispatchEvent(new Event("ptb-bind-pob-rows"));
+    const game = isItemSearch && currentGame();
+    const realm = PTB.poe2Site(new URL(location.href))?.realm || PTB.hostToRealm(location.host);
+    if (isItemSearch) document.dispatchEvent(new Event("ptb-bind-listing-rows"));
     for (const { row } of listings) {
+      paintListingDb(row, game, realm);
       const existing = row.querySelector(".ptb-pob-copy");
       if (!isItemSearch) { existing?.remove(); continue; }
       if (existing) continue;
@@ -1826,7 +1856,7 @@
   const paintListingFx = () => {
     if (location.href !== state.href || !currentGame()) return;
     const listings = readListingPrices();
-    paintPobButtons(listings);
+    paintListingButtons(listings);
     syncSearchPrice(listings);
     const game = PTB.gameFromUrl ? PTB.gameFromUrl(globalThis.location?.href || "") : null;
     if ((game !== "poe1" && game !== "poe2") || !fx.bundle || !PTB.rates) {

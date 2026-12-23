@@ -31,6 +31,18 @@ PTB.realmLabel = function (realm) {
   return PTB.REALM_LABEL[realm] || String(realm || "").toUpperCase();
 };
 
+// The query is in the trade site's language, even if the extension UI uses another.
+PTB.listingDbUrl = function (game, realm, name) {
+  const host = game === "poe2" ? "poe2db.tw" : "poedb.tw";
+  const locale = { en: "us", br: "pt", es: "sp" }[realm] || realm;
+  const root = "https://" + host + "/" + locale + "/";
+  // English search can redirect even exact matches (e.g. Gold Ring) to the home page.
+  if (realm === "en" && /^[A-Za-z0-9][A-Za-z0-9 '’\-]*$/.test(name)) {
+    return root + name.replace(/['’]/g, "").replace(/\s+/g, "_");
+  }
+  return root + "search?" + new URLSearchParams({ q: name });
+};
+
 // URL 경로 조각 디코딩. 이미 디코딩된 값("Forbidden Rites")은 그대로.
 PTB.decodePathPart = function (value) {
   const raw = String(value || "");

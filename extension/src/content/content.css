@@ -1376,6 +1376,28 @@ body.ptb-away-from-trade > :is(.ptb-sidebar, .ptb-sidebar-toggle, .ptb-bookmark-
   display: none !important;
 }
 
+/* Trade disables pointer events on the item popup. Only opt the link back in. */
+.row[data-id] .item-popup__header-line > a.ptb-db-link {
+  display: inline-block;
+  pointer-events: auto;
+  margin-inline-start: 6px;
+  padding: 0 4px;
+  border: 1px solid #89724f;
+  border-radius: 3px;
+  background: #25211d;
+  color: #ebd7ac;
+  font: 600 11px/15px system-ui, sans-serif;
+  font-size-adjust: none;
+  vertical-align: middle;
+  text-decoration: none;
+  cursor: pointer;
+}
+.row[data-id] .item-popup__header-line > a.ptb-db-link:is(:hover, :focus-visible) {
+  border-color: #ebd7ac;
+  color: white;
+  background: #453723;
+}
+
 .row[data-id] .ptb-pob-copy {
   display: none;
   vertical-align: middle;
