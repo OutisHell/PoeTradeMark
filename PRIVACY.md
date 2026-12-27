@@ -7,7 +7,7 @@ permalink: /
 
 PoE Trade Mark is a Chrome extension for bookmarking official Path of Exile and Path of Exile 2 trade searches.
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-28
 
 ## What data is stored
 
