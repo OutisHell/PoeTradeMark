@@ -45,6 +45,19 @@
     return possibilities.size === 1 ? [...possibilities][0] : null;
   }
 
+  PTB.pobSocketLine = function (sockets, game) {
+    let text = "";
+    for (const [i, socket] of sockets.entries()) {
+      const linked = game === "poe1";
+      if (linked && (!Number.isInteger(socket.group) || socket.group < 0)) return null;
+      const colour = linked ? socket.sColour : ({ rune: "S", jewel: "J" })[socket.type];
+      if (!/^(?:DV|[RGBWASJ])$/.test(colour)) return null;
+      if (i) text += linked && socket.group === sockets[i - 1].group ? "-" : " ";
+      text += colour;
+    }
+    return "Sockets: " + text;
+  };
+
   function createReader(data, region, game) {
     const formats = data.formats.map(pair => compileFormat(pair));
     const skillFormats = (data.skillFormats || []).map(pair => compileFormat(pair, true));
@@ -84,6 +97,12 @@
       const line = clean(rawLine);
       const split = line.indexOf(":");
       if (split >= 0 && line.slice(0, split) === note) return "";
+      if (game === "poe2" && region === "kr") {
+        if (line === "역사적인 순간") return "Historic";
+        const historic = /^(?:중복 사용 제한|장착 제한):(\d+)\s*역사적인 순간$/.exec(line);
+        if (historic) return "Limited to: " + historic[1] + " Historic";
+        if (line === "패시브 스킬 트리에서 포인트를 할당한 주얼 슬롯에 장착하십시오. 우클릭하면 슬롯에서 제거됩니다.") return "";
+      }
       if (line.replace(/:+$/, "") === requirements) return "Requirements:";
       if (line.startsWith(requires + ":")) {
         const required = line.slice(requires.length + 1).split(/[,，、]\s*/).map(part => {
@@ -123,14 +142,7 @@
         if (/^(?:DV|[RGBWASJ])(?:[ -](?:DV|[RGBWASJ]))*$/.test(rawValue)) return "Sockets: " + rawValue;
         const groups = item.sockets;
         if (!groups?.length || rawValue.split(/[ -]/).length !== groups.length) return null;
-        let sockets = "";
-        for (const [i, socket] of groups.entries()) {
-          const colour = game === "poe1" ? socket.sColour : ({ rune: "S", jewel: "J" })[socket.type];
-          if (!/^(?:DV|[RGBWASJ])$/.test(colour)) return null;
-          if (i) sockets += game === "poe1" && socket.group === groups[i - 1].group ? "-" : " ";
-          sockets += colour;
-        }
-        return "Sockets: " + sockets;
+        return PTB.pobSocketLine(groups, game);
       }
       if (english === "Radius") {
         const radius = /^(.+?)\s*(\(\d+\))$/.exec(rawValue);

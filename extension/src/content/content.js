@@ -1772,33 +1772,129 @@
     row.appendChild(bridge);
     try {
       bridge.dispatchEvent(new Event("ptb-read-pob-item", { bubbles: true }));
+      if (bridge.dataset.incomplete) throw Error("Incomplete listing");
       return JSON.parse(bridge.dataset.result || "null");
     } finally { bridge.remove(); }
+  }
+
+  // A live result can still be on screen after the trade response has expired.
+  // Only recover item types whose displayed properties and mod sections we
+  // can account for. Never include the trade UI's tier and range annotations.
+  function readDisplayedPobItem(row, realm) {
+    const popup = row.querySelector(".item-popup");
+    const header = popup?.querySelector(".item-popup__header--unique");
+    if (!header || row.matches(".gone, .error, .refreshing")) return;
+    const [title, base] = header.querySelectorAll(".item-popup__header-line");
+    const name = cleanText(title?.firstChild?.textContent);
+    const baseType = cleanText(base?.textContent);
+    if (!name || !baseType) return;
+    const belt = /(?:허리띠| Belt)$/.test(baseType);
+    const timeless = /^(?:무궁한 주얼|Timeless Jewel)$/.test(baseType);
+    const affinity = /^(?:창백한 군주의 요구|Pale Sovereign's Demand)$/.test(name);
+    const properties = [], requirements = [], grantedSkills = [], sockets = [];
+    for (const socket of row.querySelectorAll(".left .socket")) {
+      if (socket.classList.contains("socket--rune")) sockets.push({ type: "rune" });
+      else if (socket.classList.contains("socket--jewel")) sockets.push({ type: "jewel" });
+      else return;
+    }
+    let ilvl;
+    for (const prop of popup.querySelectorAll(".item-property, .item-popup__property")) {
+      const text = cleanText(prop.textContent);
+      const level = /^(?:아이템 레벨|Item Level)\s*:\s*(\d+)$/.exec(text);
+      const required = /^(?:요구\s*사항|Requires)\s*:\s*(.+)$/.exec(text);
+      if (level) ilvl = Number(level[1]);
+      else if (required) {
+        for (const part of required[1].split(/,\s*/)) {
+          const digits = part.match(/\d+/g);
+          if (digits?.length !== 1) return;
+          const label = part.replace(digits[0], "").trim();
+          const type = { 레벨: 62, Level: 62, 힘: 63, Str: 63, 민첩: 64, Dex: 64, 지능: 65, Int: 65 }[label];
+          if (!Number.isInteger(type)) return;
+          requirements.push({ type, values: [[digits[0], 0]] });
+        }
+      }
+      else if (prop.classList.contains("item-popup__property--skill")) grantedSkills.push({ name: text });
+      else if (!/^(?:타락|Corrupted)$/.test(text)) properties.push({ name: text });
+    }
+    if (!ilvl) return;
+    if (timeless || affinity) {
+      if (!properties.some(p => /^(?:중복 사용 제한|장착 제한|Limited [tT]o)\s*:/.test(p.name))) return;
+    } else {
+      const classes = Object.entries(PTB.tradeCategoryLabels.poe2[realm] || {})
+        .filter(([id]) => /^(?:weapon|armour|accessory|flask)\./.test(id)).map(([, label]) => label);
+      if (!belt && !properties.some(p => classes.includes(p.name))) return;
+      if (!requirements.some(r => r.type === 62)) return;
+    }
+    if (timeless && !properties.some(p => /^(?:반경|적용 반경|Radius)\s*:/.test(p.name))) return;
+    const mods = [];
+    for (const block of popup.querySelectorAll(".item-mod")) {
+      const content = block.querySelector(".lc") || block;
+      const lines = content.innerText.split("\n");
+      if (!affinity) {
+        const kind = ["implicit", "explicit", "enchant", "rune", "utility"].find(type => block.classList.contains("item-mod--" + type));
+        if (!kind || !content.innerText.trim()) return;
+        if (kind === "rune" && !sockets.some(s => s.type === "rune")) return;
+        mods.push({ description: lines.map(cleanText).join("\n"), kind, hash: content.dataset.field });
+        continue;
+      }
+      for (const line of lines) {
+        const description = cleanText(line);
+        const tier = /^(?:Grants )?(Lesser|Moderate|Greater) .+ Affinity(?:\s*부여)?$/.exec(description)?.[1]
+          || /^(하위|중위|상위) .+ 친화력\s*부여$/.exec(description)?.[1];
+        if (!tier || ![["Lesser", "하위"], ["Moderate", "중위"], ["Greater", "상위"]][mods.length]?.includes(tier)) return;
+        mods.push({ description, kind: "explicit" });
+      }
+    }
+    if (!mods.some(m => m.kind === "explicit") || belt && !mods.some(m => m.kind === "implicit")) return;
+    if (affinity && mods.length < 2) return;
+    const corrupted = [...popup.querySelectorAll(".lc")].some(el => /^(타락|Corrupted)$/.test(cleanText(el.textContent)));
+    return { name, baseType, rarity: "Unique", ilvl, properties, requirements, grantedSkills, sockets, mods, simple: true, corrupted };
+  }
+
+  let dbCatalog;
+  function modifierPages(game, realm) {
+    const scope = game + "/" + realm;
+    if (dbCatalog?.scope !== scope) {
+      if (!hasExtensionContext()) return {};
+      const current = dbCatalog = { scope };
+      chrome.runtime.sendMessage({ cmd: "ptb-db-modifiers" }).catch(() => null).then(pages => {
+        current.pages = pages || {};
+        if (dbCatalog === current) schedulePaintFx();
+      });
+    }
+    return dbCatalog.pages;
   }
 
   function paintListingDb(row, game, realm) {
     const existing = row.querySelector(".ptb-db-link");
     const line = game && row.querySelector(".item-popup__header-line");
     if (!line) { existing?.remove(); return; }
-    let name = row.dataset.ptbDbName;
+    let name = row.dataset.ptbDbName, base = row.dataset.ptbDbBase;
     if (!name) {
       // The header can render before the listing response is decoded. A magic
       // item's visible text includes affixes, so wait for its actual base.
       const header = line.parentElement;
       const magic = header.matches(".item-popup__header--magic, .item-popup__header--runic-magic");
       const rare = header.matches(".item-popup__header--rare, .item-popup__header--runic-rare");
+      if (rare || header.matches(".item-popup__header--normal, .item-popup__header--runic-normal")) base = "base";
       const source = rare ? header.querySelectorAll(".item-popup__header-line")[1] : line;
       if (!magic && source?.firstChild !== existing) name = cleanText(source?.firstChild?.textContent);
     }
     if (!name) { existing?.remove(); return; }
-    const href = PTB.listingDbUrl(game, realm, name);
-    if (existing?.parentElement === line && existing.href === href) return;
+    const pages = base && modifierPages(game, realm);
+    if (base && !pages) { existing?.remove(); return; }
+    const href = PTB.listingDbUrl(game, realm, name, pages, base);
+    const title = (game === "poe2" ? "PoE2DB" : "PoEDB") + " · " + name;
+    if (existing?.parentElement === line && existing.href === href) {
+      if (existing.title !== title) existing.title = existing.ariaLabel = title;
+      return;
+    }
     existing?.remove();
     const link = sbEl("a", "ptb-db-link", "DB");
     link.href = href;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.title = link.ariaLabel = (game === "poe2" ? "PoE2DB" : "PoEDB") + " · " + name;
+    link.title = link.ariaLabel = title;
     link.addEventListener("click", event => event.stopPropagation());
     line.appendChild(link);
   }
@@ -1828,22 +1924,37 @@
         if (!event.isTrusted || button.getAttribute("aria-busy") === "true") return;
         event.preventDefault();
         event.stopPropagation();
+        document.querySelector(".ptb-pob-notice")?.remove();
+        if (PTB.needsTradeReload()) return;
         const currentId = row.dataset.id;
         const page = location.href;
         const current = PTB.parseTradeUrl(page.replace(/\/live(?=[?#]|$)/, ""));
         button.setAttribute("aria-busy", "true");
+        let failure = "pobMissingItem";
         try {
           const game = PTB.gameFromUrl(page) === "poe2" ? "trade2" : "trade";
-          const item = readPobListing(row, { league: current?.league, game, id: currentId });
+          const item = readPobListing(row, { league: current?.league || currentLeague(), game, id: currentId }) ||
+              (game === "trade2" && readDisplayedPobItem(row, realm));
+          if (!item) throw Error("Missing listing");
+          failure = "pobCopyFailed";
           const response = await chrome.runtime.sendMessage({ cmd: "ptb-pob-copy", item });
-          if (!response?.text || currentId !== row.dataset.id || location.href !== page || !button.isConnected) throw Error(response?.error);
+          if (currentId !== row.dataset.id || location.href !== page || !button.isConnected) return;
+          if (!response?.text) throw Error(response?.error);
+          failure = "pobClipboardFailed";
           await navigator.clipboard.writeText(response.text);
           button.textContent = "✓";
-        } catch {
+        } catch (error) {
+          if (PTB.needsTradeReload(error)) return;
           button.textContent = "!";
-          button.title = message("pobCopyFailed", "Could not copy this item in English");
+          button.title = message(failure);
+          const notice = sbEl("div", "ptb-recent-notice ptb-pob-notice", button.title);
+          notice.setAttribute("role", "alert");
+          notice.style.pointerEvents = "none";
+          document.body.appendChild(notice);
+          setTimeout(() => notice.remove(), 5000);
+        } finally {
+          button.removeAttribute("aria-busy");
         }
-        button.removeAttribute("aria-busy");
         setTimeout(() => { button.textContent = "PoB"; button.title = hint; }, 2000);
       });
       // Trade positions its native icons with the adjacent .copy + .searchBy selector.

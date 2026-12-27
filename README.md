@@ -39,6 +39,7 @@ For example, keep two belt searches together in a **Belts** group inside your bu
 2. To add another search, drop it on the group heading or right-click it and choose **Move to group → Belts**. The most recently used group also has a shortcut in this menu. Click the group name to collapse or expand it.
 3. Drop an entry on the **line between rows** to change its position. To take one search out, drag it to a line outside the group or right-click it and choose **Remove from group**.
 4. To dissolve the group, right-click its heading and choose **Ungroup**. Its searches stay in the collection. To move the group and its searches together, choose **Move to collection**.
+5. Choose **Delete group** to delete the group and all its bookmarks. To remove only some bookmarks, select them in edit mode and choose **Delete**. Check the count before confirming.
 
 ## Open searches with your trade preferences
 
@@ -61,7 +62,9 @@ The extension supports the Korean, global and international-language trade sites
 
 ## Look up a listed item
 
-Click **DB** beside an item name in trade results to open PoEDB for PoE 1 or PoE2DB for PoE 2 in a new tab. Hover over **DB** to preview the lookup. Unique equipment uses its unique name. Normal, magic and rare equipment use the base type.
+Click **DB** beside an item name in trade results to open PoEDB for PoE 1 or PoE2DB for PoE 2 in a new tab. Unique equipment opens its item page. Normal, magic and rare equipment opens the **Modifiers** tab for the base, with a base name lookup when the modifier pool is unknown. Hover over **DB** to preview the name.
+
+Hover over a listing and click **PoB** to copy the item in English for Path of Building. If a modifier cannot be identified, the extension leaves your clipboard unchanged.
 
 ## Compare prices
 
@@ -125,6 +128,7 @@ PoE Trade Mark는 **패스 오브 엑자일 1과 2의 거래소 검색 조건을
 2. 그룹에 즐겨찾기를 추가하려면 그룹 이름 위로 드래그하거나, 항목을 우클릭해 **그룹으로 이동 → 허리띠**를 선택합니다. 최근에 사용한 그룹은 우클릭 메뉴에서 바로 선택할 수 있습니다. 그룹 이름을 클릭하면 접거나 펼칩니다.
 3. 순서를 바꾸려면 항목을 드래그해 **항목 사이에 나타나는 선**에 놓습니다. 한 항목만 그룹에서 빼려면 그룹 밖의 선으로 드래그하거나, 항목을 우클릭해 **그룹에서 빼기**를 선택합니다.
 4. 그룹 이름을 우클릭해 **그룹 해제**를 선택하면 안에 있던 즐겨찾기가 컬렉션 목록으로 돌아옵니다. 그룹 전체를 다른 컬렉션으로 옮길 때는 **컬렉션으로 이동**을 선택합니다.
+5. **그룹 삭제**를 선택하면 그룹 안의 즐겨찾기도 함께 삭제됩니다. 일부만 삭제하려면 편집 모드에서 항목을 고르고 **삭제**를 선택합니다. 확인 창에서 삭제할 개수를 확인하세요.
 
 ### 선호하는 거래소 설정으로 열기
 
@@ -147,7 +151,9 @@ PoE Trade Mark는 **패스 오브 엑자일 1과 2의 거래소 검색 조건을
 
 ### 매물의 아이템 정보 확인
 
-거래소 검색 결과에서 아이템 이름 옆 **DB**를 누르면 PoE 1은 PoEDB, PoE 2는 PoE2DB가 새 탭에서 열립니다. 고유 장비는 고유명으로, 일반·마법·희귀 장비는 베이스 이름으로 찾습니다. 버튼에 마우스를 올리면 검색할 이름을 확인할 수 있습니다.
+거래소 검색 결과에서 아이템 이름 옆 **DB**를 누르면 PoE 1은 PoEDB, PoE 2는 PoE2DB가 새 탭에서 열립니다. 고유 장비는 고유 아이템 페이지로, 일반·마법·희귀 장비는 해당 베이스의 **속성 부여** 탭으로 이동합니다. 속성 부여 목록을 특정할 수 없으면 베이스 이름으로 찾습니다. 버튼에 마우스를 올리면 대상 이름을 확인할 수 있습니다.
+
+매물에 마우스를 올리고 **PoB**를 누르면 아이템을 Path of Building에 붙여넣을 수 있는 영문으로 복사합니다. 옵션을 정확히 구분할 수 없으면 기존 클립보드 내용이 유지됩니다.
 
 ### 가격 비교
 

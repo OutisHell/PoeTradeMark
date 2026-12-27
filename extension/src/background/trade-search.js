@@ -19,6 +19,32 @@ async function loadTradeNames(game, region) {
   return tradeNamePacks.get(key);
 }
 
+// The DB groups bases by their modifier pool. Resolve trade-language names
+// locally once per results page, without sending any listings to the DB.
+PTB.dbModifierPages = async function (game, region) {
+  const [english, local, groups] = await Promise.all([
+    loadTradeNames(game, "en"), loadTradeNames(game, region),
+    fetch(chrome.runtime.getURL("src/assets/db-modifiers/" + game + ".json")).then(r => r.json()),
+  ]);
+  const pages = Object.create(null);
+  function add(name, slug) {
+    if (!name) return;
+    const choices = pages[name] ??= [];
+    if (!choices.includes(slug)) choices.push(slug);
+  }
+  const translated = new Map(english.type.map((name, i) => [name, local.type[i]]));
+  for (const [slug, names] of Object.entries(groups)) {
+    for (const name of names) {
+      add(name, slug);
+      add(translated.get(name), slug);
+    }
+  }
+  for (const [alias, name] of Object.entries(local.aliases?.type || {})) {
+    for (const slug of pages[name] || []) add(alias, slug);
+  }
+  return pages;
+};
+
 const regionOf = (host) => host === "pathofexile.com" ? "en" :
   Object.keys(PTB.tradeRegion.regions).find((key) => PTB.tradeRegion.regions[key][0] === host);
 const sourceRegion = url => PTB.poe2Site(url)?.realm || regionOf(url.host);

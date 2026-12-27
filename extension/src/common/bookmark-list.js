@@ -249,7 +249,21 @@ PTB.renderBookmarkGroups = function (list, view, options) {
     return el;
   };
   const status = element("div", "ptb-bm-status");
-  const batch = PTB.bookmarkBatch(list, game, view, refresh, options.editButton);
+  function confirmDelete(message, onConfirm) {
+    const dialog = element("dialog", "ptb-bm-confirm");
+    dialog.setAttribute("aria-label", message);
+    const cancel = button(t("collectionCancel"));
+    const remove = button(t("delete"));
+    remove.classList.add("ptb-bm-danger");
+    cancel.autofocus = true;
+    cancel.onclick = () => dialog.close();
+    remove.onclick = () => { dialog.close(); onConfirm(); };
+    dialog.onclose = () => dialog.remove();
+    dialog.append(element("p", "", message), cancel, remove);
+    list.append(dialog);
+    dialog.showModal();
+  }
+  const batch = PTB.bookmarkBatch(list, game, { ...view, bookmarks }, refresh, options.editButton, confirmDelete);
   status.setAttribute("role", "status");
   const menu = element("div", "ptb-bm-menu");
   menu.setAttribute("popover", "auto");
@@ -267,8 +281,9 @@ PTB.renderBookmarkGroups = function (list, view, options) {
     }
   }
 
-  function menuButton(label, action) {
+  function menuButton(label, action, danger = false) {
     const item = button(label);
+    if (danger) item.classList.add("ptb-bm-danger");
     item.addEventListener("click", () => {
       menu.hidePopover();
       action();
@@ -524,13 +539,18 @@ PTB.renderBookmarkGroups = function (list, view, options) {
     // Filtering hides rows, but must not change the budget of a group.
     const members = searching ? view.bookmarks.filter(mark => mark.folderId === folder.id) : items;
     if (members.length) PTB.appendGroupPrices(toggle, members, game);
-    header.append(batch.editing ? batch.checkbox(members.map(mark => mark.id), folder.name) : grip, toggle);
+    header.append(batch.editing ? batch.checkbox(items.map(mark => mark.id), folder.name) : grip, toggle);
     section.appendChild(header);
     if (!batch.editing) bindDrag(header, grip, { id: folder.id, folderId: null, group: true });
     if (!batch.editing) header.addEventListener("contextmenu", (event) => openMenu(event, [
       menuButton(t("rename", "Rename"), () => editName(toggle, folder.name, (name) => PTB.folders.update(folder.id, { name }))),
       ...collectionActions(folder.id),
       menuButton(t("groupUngroup", "Ungroup"), () => save(() => PTB.folders.remove(folder.id))),
+      menuButton(t("groupDelete"), () => {
+        const ids = members.map(mark => mark.id);
+        const message = t("groupDeleteConfirm").replace("{n}", ids.length).replace("{name}", () => folder.name);
+        confirmDelete(message, () => save(() => PTB.folders.delete(game, view.collectionId, folder.id, ids)));
+      }, true),
     ]));
     dropTarget(header, (event) => {
       const { id } = dragged;

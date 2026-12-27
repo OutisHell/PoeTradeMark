@@ -72,11 +72,14 @@
   }
 
   const rowSnapshots = new WeakMap();
-  function pobListing(item) {
+  const pobRarities = ["Normal", "Magic", "Rare", "Unique", "Gem", "Currency", "Divination Card", "Quest", "Prophecy", "Relic", "Relic"];
+  function pobListing(item, poe2) {
     const nativeText = item.extended?.text;
     if (nativeText && (typeof nativeText !== "string" || nativeText.length > 131072)) return;
     if (nativeText && ["www.pathofexile.com", "pathofexile.com"].includes(location.hostname)) return { nativeText };
-    const rarity = ["Normal", "Magic", "Rare", "Unique", "Gem", "Currency", "Divination Card", "Quest", "Prophecy", "Relic"][item.frameType] || item.rarity;
+    const frame = String(item.frameTypeId ?? item.frameType ?? item.rarity).replace(/^runic/i, "").toLowerCase();
+    const rarity = pobRarities[frame] || pobRarities.find(value => value.toLowerCase() === frame) ||
+      (["foil", "supporterfoil", "uniquefoil"].includes(frame) ? "Relic" : item.rarity);
     const baseType = item.baseType || item.typeLine;
     if (!baseType || !rarity) return;
     const mods = [], affixNames = new Set();
@@ -84,35 +87,49 @@
       if (!key.endsWith("Mods") || !Array.isArray(item[key])) continue;
       const kind = key.slice(0, -4);
       const ids = (item.extended?.hashes?.[kind] || []).map(h => Array.isArray(h) ? h[0] : h);
-      for (const mod of item[key]) {
-        const description = typeof mod === "string" ? mod : mod?.description;
-        if (!description || description.length > 4096 || mods.length >= 128) return;
-        mods.push({ description, hash: mod.hash, kind: mod.domain || kind, ids: mod.hash ? undefined : ids });
-        if (kind === "explicit" && rarity === "Magic") {
-          for (const affix of mod.mods || []) if (affix.name) affixNames.add(affix.name);
+      for (const entry of item[key]) {
+        const lines = Array.isArray(entry) ? entry : [entry];
+        const group = lines.length > 1 ? mods.length + 1 : undefined;
+        for (const mod of lines) {
+          const description = typeof mod === "string" ? mod : mod?.description;
+          if (!description || description.length > 4096 || mods.length >= 128) return;
+          mods.push({ description, group, hash: mod.hash, kind: mod.domain || kind, ids: mod.hash ? undefined : ids });
+          if (kind === "explicit" && rarity === "Magic") {
+            for (const affix of mod.mods || []) if (affix.name) affixNames.add(affix.name);
+          }
         }
       }
     }
     const requirements = item.requirements || [];
-    const simple = !nativeText && rarity === "Unique" && item.identified !== false && !item.mirrored &&
+    const simple = !nativeText && ["Normal", "Magic", "Rare", "Unique", "Relic"].includes(rarity) &&
+      (!["Rare", "Unique", "Relic"].includes(rarity) || item.name) && item.identified !== false && !item.mirrored &&
+      (!["Rare", "Magic"].includes(rarity) || mods.some(m => m.kind === "explicit")) &&
       !item.duplicated && !item.synthesised && !item.split && !item.fractured && !item.talismanTier &&
-      !item.influences && !item.sockets?.length && !item.properties?.length && !item.additionalProperties?.length &&
-      requirements.length <= 1 && requirements.every(r => r.type === 62) &&
-      mods.every(m => m.kind === "implicit" || m.kind === "explicit");
+      !item.influences && !item.additionalProperties?.length &&
+      (!item.properties?.length || mods.length > 0) &&
+      requirements.every(r => [62, 63, 64, 65].includes(r.type)) &&
+      mods.every(m => ["utility", "implicit", "explicit", "enchant"].includes(m.kind) || poe2 && m.kind === "rune");
     if (!nativeText && !simple) return;
     return { nativeText, rarity, baseType, typeLine: item.typeLine, name: item.name, flavour: item.flavourText,
-      ilvl: item.ilvl, mods, affixNames: [...affixNames], properties: item.properties, requirements,
-      additionalProperties: item.additionalProperties, sockets: item.sockets, corrupted: item.corrupted, simple };
+      ilvl: item.itemLevel ?? item.ilvl, mods, affixNames: [...affixNames], properties: item.properties, requirements,
+      additionalProperties: item.additionalProperties, grantedSkills: item.grantedSkills, descrText: item.descrText,
+      sockets: item.sockets, corrupted: item.corrupted, simple };
   }
 
   // A rare name is random and a magic typeLine can contain affixes.
-  function listingDbName(item) {
+  function listingDbTarget(item) {
     const frame = String(item.frameTypeId ?? item.frameType ?? item.rarity).toLowerCase().replace(/^runic/, "");
     const unique = ["3", "9", "10", "unique", "uniquefoil", "relic", "foil", "supporterfoil"].includes(frame);
     const name = (unique && item.identified !== false && item.name) || item.baseType ||
       (frame !== "1" && frame !== "magic" && item.typeLine);
-    return typeof name === "string" ? name.replace(/\[([^\[\]|]+)(?:\|([^\[\]]+))?\]/g,
-      (_, key, label) => label ?? key).trim() : "";
+    if (typeof name !== "string" || !name) return;
+    const target = { name: name.replace(/\[([^\[\]|]+)(?:\|([^\[\]]+))?\]/g,
+      (_, key, label) => label ?? key).trim() };
+    if (["0", "1", "2", "normal", "magic", "rare"].includes(frame)) {
+      const stats = ["str", "dex", "int"].filter((_, i) => item.requirements?.some(r => r.type === 63 + i));
+      target.base = stats.join("_") || "base";
+    }
+    return target;
   }
 
   function bindListingRows() {
@@ -122,9 +139,11 @@
     for (const row of document.querySelectorAll(".row[data-id]")) {
       const key = prefix + row.dataset.id;
       if (pobItems.has(key)) rowSnapshots.set(row, { key, item: pobItems.get(key) });
-      const name = items.get(key)?.dbName;
-      if (!name) delete row.dataset.ptbDbName;
-      else if (row.dataset.ptbDbName !== name) row.dataset.ptbDbName = name;
+      const target = items.get(key)?.db;
+      if (!target?.name) delete row.dataset.ptbDbName;
+      else if (row.dataset.ptbDbName !== target.name) row.dataset.ptbDbName = target.name;
+      if (!target?.base) delete row.dataset.ptbDbBase;
+      else if (row.dataset.ptbDbBase !== target.base) row.dataset.ptbDbBase = target.base;
     }
   }
 
@@ -152,12 +171,13 @@
     for (const entry of results) {
       const { id, item } = entry || {};
       if (!id || !item) continue;
-      const snapshot = pobListing(item);
-      if (snapshot) remember(pobItems, prefix + id, snapshot, 128);
-      else pobItems.delete(prefix + id);
+      const snapshot = pobListing(item, route.game === "trade2");
+      // A rejected listing must invalidate an older bound snapshot too.
+      // It is different from a response we never saw or no longer have.
+      remember(pobItems, prefix + id, snapshot || null, 128);
       const price = entry.listing?.price;
       remember(items, prefix + id, {
-        query: batch, league: route.league, at, dbName: listingDbName(item),
+        query: batch, league: route.league, at, db: listingDbTarget(item),
         price: price?.amount > 0 && Number.isFinite(price.amount) && typeof price.currency === "string" && price.currency
           ? { amount: price.amount, currency: price.currency } : null,
         rarity: rarityByFrame[item.frameType] || String(item.rarity || "").toLowerCase(),
@@ -214,7 +234,9 @@
       const { game, league, id } = JSON.parse(target.dataset.request);
       const key = game + ":" + league + ":" + id;
       const bound = rowSnapshots.get(target.closest?.(".row[data-id]"));
-      target.dataset.result = JSON.stringify(pobItems.get(key) || (bound?.key === key ? bound.item : null));
+      const snapshot = pobItems.has(key) ? pobItems.get(key) : bound?.key === key ? bound.item : undefined;
+      if (snapshot === null) target.dataset.incomplete = "1";
+      target.dataset.result = JSON.stringify(snapshot ?? null);
     } catch { /* Ignore unrelated events. */ }
   });
 

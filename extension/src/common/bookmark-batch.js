@@ -1,7 +1,7 @@
 // Each popup or sidebar owns its selection. Storage refreshes can rebuild the rows.
 const bookmarkSelections = new WeakMap();
 
-PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
+PTB.bookmarkBatch = function (list, game, view, refresh, toggle, confirmDelete) {
   const scope = game + ":" + view.collectionId;
   let state = bookmarkSelections.get(list);
   if (state?.scope !== scope) {
@@ -48,7 +48,7 @@ PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
     return el;
   }
   const action = select(t("bookmarkActions"), [["group", t("groupCreate")], ["move", t("groupMove")],
-    ["location", t("bulkLocation")]], state.kind);
+    ["location", t("bulkLocation")], ["delete", t("delete")]], state.kind);
   const fields = document.createElement("div");
   fields.className = "ptb-batch-fields";
   const apply = button(t("bulkApply"));
@@ -64,7 +64,7 @@ PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
     selectAll.disabled = !!state.busy || !available.size;
     action.disabled = !!state.busy;
     const ready = state.kind === "group" ? state.name?.trim() : state.kind === "move" ? state.folder :
-      state.kind === "location" && (state.region || state.league);
+      state.kind === "delete" || state.kind === "location" && (state.region || state.league);
     apply.disabled = state.busy || !state.ids.size || !ready;
     for (const [box, ids] of checks) {
       const n = ids.reduce((total, id) => total + Number(state.ids.has(id)), 0);
@@ -140,16 +140,24 @@ PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
       fields.append(region, reload, league);
       loadLeagues(league, reload);
     }
+    apply.textContent = t(state.kind === "delete" ? "delete" : "bulkApply");
+    apply.classList.toggle("ptb-bm-danger", state.kind === "delete");
     if (state.kind) fields.append(apply);
     sync();
   }
   action.onchange = () => { state.kind = action.value; state.error = error.textContent = ""; showFields(); };
-  apply.onclick = async () => {
+  apply.onclick = () => {
     if (apply.disabled) return;
+    const ids = [...state.ids];
+    if (state.kind === "delete") {
+      confirmDelete(t("bulkDeleteConfirm").replace("{n}", ids.length), () => submit(ids));
+    } else submit(ids);
+  };
+  async function submit(ids) {
     state.busy = toggle.disabled = true;
     sync();
     try {
-      await PTB.storage.editSelected(game, view.collectionId, [...state.ids], {
+      await PTB.storage.editSelected(game, view.collectionId, ids, {
         kind: state.kind, name: state.name?.trim(), folderId: state.folder === "@root" ? null : state.folder,
         region: state.region, league: state.league,
       });
@@ -163,7 +171,7 @@ PTB.bookmarkBatch = function (list, game, view, refresh, toggle) {
       state.busy = false;
       refresh();
     }
-  };
+  }
   showFields();
   return { toolbar, editing: true, checkbox, sync };
 };

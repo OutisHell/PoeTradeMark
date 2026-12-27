@@ -19,6 +19,19 @@ for (const [game, region, unique, translatedUnique, type, translatedType] of [
   });
 }
 
+test("new PoE2 Korean uniques and runic bases have aligned English rows", () => {
+  const en = require("../extension/src/assets/trade-names/poe2/en.json");
+  const kr = require("../extension/src/assets/trade-names/poe2/kr.json");
+  for (const [field, pairs] of Object.entries({
+    name: { "우레걸음": "Thunderstep", "피의 성유": "Anoint in Blood", "관문파괴자": "Gatecrasher",
+      "금을 빚는 자": "Goldshaper", "잘라틀의 노여움": "Zalatl's Ire" },
+    type: { "룬숙련 징 박힌 장화": "Runemastered Studded Boots", "룬벼림 튼튼한 석궁": "Runeforged Sturdy Crossbow" },
+  })) {
+    assert.equal(kr[field].length, en[field].length);
+    for (const [source, target] of Object.entries(pairs)) assert.equal(en[field][kr[field].indexOf(source)], target);
+  }
+});
+
 test("PoB base aliases can recover the English item from either localized variant", () => {
   const taiwan = require("../extension/src/assets/pob-base-aliases/poe1/tw.json");
   assert.equal(taiwan.name["化為塵土"], "To Dust");

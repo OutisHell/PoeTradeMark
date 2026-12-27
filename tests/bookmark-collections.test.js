@@ -19,6 +19,52 @@ beforeEach(() => {
   };
 });
 
+test("deleting a group removes its confirmed members, order and recent shortcut, unlike ungrouping", async () => {
+  const group = await PTB.folders.group("old", null, "Boots");
+  const mark = await PTB.storage.add({ game: "poe1", title: "Second" });
+  await PTB.storage.move(mark.id, group.id);
+  const other = await PTB.storage.add({ game: "poe1", title: "Keep" });
+  const remove = ids => PTB.folders.delete("poe1", "default", group.id, ids);
+  const before = await PTB.storage.listView("poe1");
+  assert.equal(before.recentGroupId, group.id);
+  await assert.rejects(remove(["old"])); // A member arrived after the confirmation opened.
+  await assert.rejects(remove(["old", "two"]));
+  assert.deepEqual(await PTB.storage.listView("poe1"), before);
+  await remove(["old", mark.id]);
+  const view = await PTB.storage.listView("poe1");
+  assert.deepEqual(view.bookmarks.map(b => b.id), [other.id]);
+  assert.deepEqual(view.folders, []);
+  assert.deepEqual(view.rootOrder, [other.id]);
+  const saved = await chrome.storage.local.get(["bookmarkRootOrder", "bookmarkRecentGroups"]);
+  assert.deepEqual(saved.bookmarkRootOrder.poe1, [other.id]);
+  assert.equal(saved.bookmarkRecentGroups.poe1, undefined);
+  assert.equal((await PTB.storage.list("poe2"))[0].id, "two");
+  const empty = await PTB.folders.add("poe1", "Empty");
+  await PTB.folders.delete("poe1", "default", empty.id, []);
+  assert.deepEqual(await PTB.folders.list("poe1"), []);
+});
+
+test("batch delete is scoped to the active collection and keeps the group and unselected rows", async () => {
+  const group = await PTB.folders.group("old", null, "Boots");
+  const keep = await PTB.storage.add({ game: "poe1", title: "Keep" });
+  await PTB.storage.move(keep.id, group.id);
+  const loose = await PTB.storage.add({ game: "poe1", title: "Loose" });
+  const remove = ids => PTB.storage.editSelected("poe1", "default", ids, { kind: "delete" });
+  await assert.rejects(remove(["old", "two"]));
+  await assert.rejects(remove(["old", "gone"]));
+  await PTB.collections.add("poe1", "Other");
+  await assert.rejects(remove(["old"]));
+  await assert.rejects(PTB.folders.delete("poe1", "default", group.id, ["old", keep.id]));
+  await PTB.collections.select("poe1", "default");
+  await remove(["old", loose.id]);
+  const view = await PTB.storage.listView("poe1");
+  assert.deepEqual(view.bookmarks.map(b => b.id), [keep.id]);
+  assert.equal(view.bookmarks[0].folderId, group.id);
+  assert.deepEqual(view.rootOrder, [group.id]);
+  assert.equal(view.recentGroupId, group.id);
+  assert.equal((await PTB.storage.list("poe2"))[0].id, "two");
+});
+
 test("opening a bookmark updates only that item, and a confirmed empty search clears its price", async () => {
   const search = PTB.parseTradeUrl("https://poe.kakaogames.com/trade/search/Covens/same");
   const href = PTB.buildTradeUrl(search);

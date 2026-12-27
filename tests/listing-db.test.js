@@ -4,6 +4,46 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 require("../extension/src/common/url.js");
 
+async function modifierPages(game, realm) {
+  const PTB = {};
+  vm.runInNewContext(fs.readFileSync(require.resolve("../extension/src/background/trade-search.js"), "utf8"), {
+    PTB, chrome: { runtime: { getURL: name => name } },
+    fetch: async name => ({ ok: true, json: () => JSON.parse(fs.readFileSync(require.resolve("../extension/" + name), "utf8")) }),
+  });
+  return PTB.dbModifierPages(game, realm);
+}
+
+test("DB links target the correct class, defence combination and special modifier pools", async () => {
+  for (const [game, realm, root, cases] of [
+    ["poe1", "kr", "https://poedb.tw/kr/", [
+      ["황금 반지", "Rings"], ["무거운 허리띠", "Belts"], ["뼈 반지", "Bone_Ring"],
+      ["두 가지 색 장화", "Boots_str_int", "str_int"],
+    ]],
+    ["poe2", "kr", "https://poe2db.tw/kr/", [
+      ["징 박힌 장화", "Boots_dex"], ["룬벼림 징 박힌 장화", "Boots_dex"],
+      ["다이아몬드", "Diamond"], ["황금 반지", "Rings"], ["튼튼한 석궁", "Crossbows"],
+    ]],
+    ["poe1", "en", "https://poedb.tw/us/", [
+      ["Glorious Plate", "Body_Armours_str"], ["Convoking Wand", "Convoking_Wand"],
+      ["Calling Wand", "Convoking_Wand"], ["Fossilised Spirit Shield", "Bone_Spirit_Shield"],
+      ["Bone Spirit Shield", "Bone_Spirit_Shield"], ["Two-Toned Boots", "Boots_dex_int", "dex_int"],
+    ]],
+    ["poe2", "en", "https://poe2db.tw/us/", [
+      ["Heavy Belt", "Belts"], ["Unset Ring", "Rings"], ["Twig Focus", "Foci"], ["Studded Boots", "Boots_dex"],
+    ]],
+  ]) {
+    const pages = await modifierPages(game, realm);
+    for (const [base, path, attributes] of cases) {
+      assert.equal(PTB.listingDbUrl(game, realm, base, pages, attributes), root + path + "#ModifiersCalc", base);
+    }
+    assert.equal(PTB.listingDbUrl(game, realm, "Unknown & Base", pages), PTB.listingDbUrl(game, realm, "Unknown & Base"));
+    if (game === "poe1") {
+      assert.equal(PTB.listingDbUrl(game, realm, "Two-Toned Boots", pages, "int"),
+        PTB.listingDbUrl(game, realm, "Two-Toned Boots"), "an incomplete requirement cannot identify a hybrid base");
+    }
+  }
+});
+
 test("English names use direct DB pages even when a DB search would return the home page", () => {
   assert.equal(PTB.listingDbUrl("poe1", "en", "Kaom's Heart"), "https://poedb.tw/us/Kaoms_Heart");
   assert.equal(PTB.listingDbUrl("poe2", "en", "Heavy Belt"), "https://poe2db.tw/us/Heavy_Belt");
@@ -44,6 +84,8 @@ for (const [site, path] of [
     [{ frameType: "RunicUnique", name: "고유 장비", baseType: "반지" }, "고유 장비"],
     [{ rarity: "Rare", name: "임의 이름", typeLine: "[Ring|철제 반지]" }, "철제 반지"],
     [{ frameType: 1, typeLine: "힘의 장비" }, undefined],
+    [{ frameTypeId: "RunicRare", name: "폭풍", baseType: "룬벼림 징 박힌 장화" }, "룬벼림 징 박힌 장화"],
+    [{ frameTypeId: "Magic", baseType: "두 가지 색 장화", requirements: [{ type: 62 }, { type: 65 }, { type: 63 }] }, "두 가지 색 장화"],
   ];
   const result = cases.map(([item], i) => ({ id: String(i), item }));
   const rows = result.map(({ id }) => ({ dataset: { id } }));
@@ -59,7 +101,14 @@ for (const [site, path] of [
   const bind = () => document.dispatchEvent(new Event("ptb-bind-listing-rows"));
   bind();
   assert.deepEqual(rows.map(row => row.dataset.ptbDbName), cases.map(([, name]) => name));
+  assert.deepEqual(rows.map(row => row.dataset.ptbDbBase), [
+    undefined, undefined, undefined, "base", "base", "base", undefined, undefined, "base", undefined, "base", "str_int",
+  ]);
+  rows[0].dataset.id = "3";
+  bind();
+  assert.equal(rows[0].dataset.ptbDbBase, "base");
   rows[0].dataset.id = "unloaded";
   bind();
   assert.equal(rows[0].dataset.ptbDbName, undefined);
+  assert.equal(rows[0].dataset.ptbDbBase, undefined);
 });

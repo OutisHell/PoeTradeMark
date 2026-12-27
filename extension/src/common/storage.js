@@ -149,6 +149,7 @@ PTB.folders = {
   group: (targetId, sourceId, name) => writeBookmarkChange("group", targetId, sourceId, name),
   update: (id, patch) => writeBookmarkChange("updateFolder", id, patch),
   remove: (id) => writeBookmarkChange("removeFolder", id),
+  delete: (game, collection, id, ids) => writeBookmarkChange("removeFolder", id, { game, collection, ids }),
 };
 
 function folderName(name) {
@@ -225,7 +226,12 @@ PTB.bookmarkChanges = {
     const marks = state.bookmarks.filter(b => selected.has(b.id) && PTB.bookmarkGame(b) === game && collectionOf(b) === collection);
     if (marks.length !== selected.size) throw Error("Selection changed");
     const changes = { bookmarks: state.bookmarks };
-    if (operation.kind === "location") {
+    if (operation.kind === "delete") {
+      const removed = new Set(marks);
+      changes.bookmarks = state.bookmarks.filter(b => !removed.has(b));
+      changes.bookmarkRootOrder = { ...state.rootOrders,
+        [game]: rootOrderFor(game, changes.bookmarks, state.folders, state.rootOrders) };
+    } else if (operation.kind === "location") {
       const { region, league } = operation;
       if ((!region && !league) || (region && !Object.hasOwn(PTB.tradeRegion.regionsFor(game), region)) ||
           (league && (typeof league !== "string" || league.length > 160 || !league.trim() ||
@@ -504,19 +510,31 @@ PTB.bookmarkChanges = {
     await chrome.storage.local.set({ bookmarkFolders: folders });
   },
 
-  async removeFolder(id) {
-    const { bookmarks, folders, rootOrders, recentGroups } = await readBookmarkLists();
+  async removeFolder(id, deletion) {
+    const state = await readBookmarkLists();
+    const { bookmarks, folders, rootOrders, recentGroups } = state;
     const folder = folders.find((item) => item.id === id);
     if (!folder) return;
     const { game } = folder;
-    const recentKey = recentKeyFor(game, collectionOf(folder));
+    const collection = collectionOf(folder);
+    const members = new Set(bookmarks.filter(b =>
+      b.folderId === id && PTB.bookmarkGame(b) === game && collectionOf(b) === collection));
+    // A group can change in another tab while its deletion prompt is open.
+    if (deletion) {
+      const expected = new Set(deletion.ids);
+      if (game !== deletion.game || collection !== deletion.collection || activeCollectionFor(game, state) !== collection ||
+          !Array.isArray(deletion.ids) || members.size !== expected.size ||
+          [...members].some(b => !expected.has(b.id))) throw Error("Group changed");
+    }
+    const recentKey = recentKeyFor(game, collection);
     if (recentGroups[recentKey] === id) delete recentGroups[recentKey];
-    const groupItems = bookmarks.filter((item) => item.folderId === id && PTB.bookmarkGame(item) === game);
+    const restored = deletion ? [] : [...members].map(item => item.id);
     const order = rootOrderFor(game, bookmarks, folders, rootOrders)
-      .flatMap((rootId) => rootId === id ? groupItems.map((item) => item.id) : [rootId]);
+      .flatMap((rootId) => rootId === id ? restored : [rootId]);
     await chrome.storage.local.set({
-      bookmarks: bookmarks.map((item) => item.folderId === id ? { ...item, folderId: null } : item),
-      bookmarkFolders: folders.filter((folder) => folder.id !== id),
+      bookmarks: deletion ? bookmarks.filter(b => !members.has(b)) :
+        bookmarks.map(b => members.has(b) ? { ...b, folderId: null } : b),
+      bookmarkFolders: folders.filter(f => f !== folder),
       bookmarkRecentGroups: recentGroups,
       bookmarkRootOrder: { ...rootOrders, [game]: order },
     });

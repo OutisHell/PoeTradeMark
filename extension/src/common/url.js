@@ -32,10 +32,17 @@ PTB.realmLabel = function (realm) {
 };
 
 // The query is in the trade site's language, even if the extension UI uses another.
-PTB.listingDbUrl = function (game, realm, name) {
+PTB.listingDbUrl = function (game, realm, name, modifierPages, attributes) {
   const host = game === "poe2" ? "poe2db.tw" : "poedb.tw";
   const locale = { en: "us", br: "pt", es: "sp" }[realm] || realm;
   const root = "https://" + host + "/" + locale + "/";
+  const pages = modifierPages?.[name];
+  if (Array.isArray(pages)) {
+    // Some bases (e.g. Two-Toned Boots) have different defence variants.
+    const page = pages.length === 1 ? pages[0] :
+      attributes && pages.find(slug => /_((?:str|dex|int)(?:_(?:dex|int))*)$/.exec(slug)?.[1] === attributes);
+    if (page) return root + page + "#ModifiersCalc";
+  }
   // English search can redirect even exact matches (e.g. Gold Ring) to the home page.
   if (realm === "en" && /^[A-Za-z0-9][A-Za-z0-9 '’\-]*$/.test(name)) {
     return root + name.replace(/['’]/g, "").replace(/\s+/g, "_");
